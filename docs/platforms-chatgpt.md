@@ -140,6 +140,7 @@ On this plan Canvas is **a block in the answer**, not a separate document: `<Wri
 | `conversation-search.json`    | Web search: `Cite`, `Entity`, `search_result_groups`                |
 | `conversation-temporary.json` | A temporary chat                                                    |
 | `conversation-genui.json`     | A drawing with an `#each` block, and a search picture               |
+| `genui-corpus/`               | Stress corpus: 15 real drawings, 11 hostile ones, three code cases  |
 | `conversations-list.json`     | A list page, reduced to the test chats                              |
 
 How they were made: test chats were created in a test account, the answers recorded, and the chats and their Library files deleted. UUIDs (conversations, messages, requests, generations) and `file_` / `libfile_` ids are replaced with stable fake values; the files were checked for emails, user and account ids and location fields before saving. Message texts are the synthetic test prompts, the test files' text, and public search results.

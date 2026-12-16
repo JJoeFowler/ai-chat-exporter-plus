@@ -1,0 +1,28 @@
+<svg viewBox="0 0 650 370" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="650" height="370" rx="12" fill="#f8fafc"/>
+  <text x="325" y="25" textAnchor="middle" fontSize="16" fontWeight="bold" fill="#0f172a">Exponentially damped harmonic oscillation</text>
+  {#each Array.from({length:16},(_,i)=>i) as t}
+    <line x1={65+t*36} y1="50" x2={65+t*36} y2="290" stroke="#e2e8f0" strokeWidth="1"/>
+    <line x1={65+t*36} y1="290" x2={65+t*36} y2="296" stroke="#475569"/>
+    <text x={65+t*36} y="310" fontSize="10" textAnchor="middle" fill="#475569">{t}</text>
+  {/each}
+  {#each [-1,-0.75,-0.5,-0.25,0,0.25,0.5,0.75,1] as y}
+    <line x1="65" y1={170-y*120} x2="605" y2={170-y*120} stroke={y===0?"#94a3b8":"#e2e8f0"} strokeWidth={y===0?1.5:1}/>
+    <line x1="59" y1={170-y*120} x2="65" y2={170-y*120} stroke="#475569"/>
+    <text x="52" y={174-y*120} textAnchor="end" fontSize="10" fill="#475569">{y.toFixed(2)}</text>
+  {/each}
+  <path d="M65 50 V290 H605" fill="none" stroke="#334155" strokeWidth="1.8"/>
+  {#each [-1,1] as sign}
+    <path d={Array.from({length:151},(_,i)=>`${i===0?"M":"L"}${65+i*3.6} ${170-sign*120*Math.exp(-0.03*i)}`).join(" ")} fill="none" stroke="#ea580c" strokeWidth="1.8" strokeDasharray="6 4"/>
+  {/each}
+  <path d={Array.from({length:301},(_,i)=>`${i===0?"M":"L"}${65+i*1.8} ${170-120*Math.exp(-0.015*i)*Math.cos(0.1*i)}`).join(" ")} fill="none" stroke="#2563eb" strokeWidth="2.8" strokeLinejoin="round"/>
+  {#each [0,3,6,9,12,15] as t}
+    <circle cx={65+t*36} cy={170-120*Math.exp(-0.3*t)*Math.cos(2*t)} r="3.5" fill="#2563eb" stroke="#ffffff" strokeWidth="1.2"/>
+  {/each}
+  <text x="335" y="332" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#334155">Time, t (s)</text>
+  <text x="17" y="170" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#334155" transform="rotate(-90 17 170)">Displacement, x(t)</text>
+  <line x1="125" y1="350" x2="155" y2="350" stroke="#2563eb" strokeWidth="3"/>
+  <text x="163" y="354" fill="#334155" fontSize="11">Oscillation x(t)</text>
+  <line x1="345" y1="350" x2="375" y2="350" stroke="#ea580c" strokeWidth="2" strokeDasharray="6 4"/>
+  <text x="383" y="354" fill="#334155" fontSize="11">Envelopes ±e⁻⁰·³ᵗ</text>
+</svg>

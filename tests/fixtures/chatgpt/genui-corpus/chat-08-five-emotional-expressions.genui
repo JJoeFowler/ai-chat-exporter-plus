@@ -1,0 +1,31 @@
+<svg viewBox="0 0 660 205" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="660" height="205" rx="12" fill="#f8fafc"/>
+  {#each [{label:"Very sad",score:-2,fill:"#bfdbfe",edge:"#2563eb",curve:-24},{label:"Sad",score:-1,fill:"#ddd6fe",edge:"#7c3aed",curve:-12},{label:"Neutral",score:0,fill:"#fef3c7",edge:"#ca8a04",curve:0},{label:"Happy",score:1,fill:"#d9f99d",edge:"#65a30d",curve:20},{label:"Very happy",score:2,fill:"#86efac",edge:"#16a34a",curve:35}] as face,i}
+    <g transform={`translate(${66+i*132} 80)`}>
+      <circle cx="0" cy="0" r="52" fill={face.fill} stroke={face.edge} strokeWidth="2.5"/>
+      <circle cx="-34" cy="12" r="7" fill="#f472b6" fillOpacity={face.score>0?.38:.14}/>
+      <circle cx="34" cy="12" r="7" fill="#f472b6" fillOpacity={face.score>0?.38:.14}/>
+      {#each [-18,18] as eye,j}
+        {#if face.score===2}
+          <path d={`M${eye-7} -7 Q${eye} -21 ${eye+7} -7`} fill="none" stroke="#1e293b" strokeWidth="3.5" strokeLinecap="round"/>
+        {:else}
+          <ellipse cx={eye} cy="-9" rx="4.2" ry={face.score===-2?6:5} fill="#1e293b"/>
+          <path d={`M${eye-9} ${-25+(j===0?-face.score:face.score)*3} L${eye+9} ${-25+(j===0?face.score:-face.score)*3}`} fill="none" stroke="#334155" strokeWidth="2.5" strokeLinecap="round"/>
+        {/if}
+      {/each}
+      {#if face.score===2}
+        <path d="M-25 14 Q0 52 25 14 Z" fill="#334155" stroke="#1e293b" strokeWidth="2"/>
+        <path d="M-20 15 H20 L16 22 H-16 Z" fill="#ffffff"/>
+        <ellipse cx="0" cy="30" rx="11" ry="5" fill="#fb7185"/>
+      {:else}
+        <path d={`M-20 19 Q0 ${19+face.curve} 20 19`} fill="none" stroke="#334155" strokeWidth="3.5" strokeLinecap="round"/>
+      {/if}
+      {#if face.score===-2}
+        <path d="M-19 2 Q-27 14 -19 19 Q-11 14 -19 2 Z" fill="#60a5fa" stroke="#2563eb" strokeWidth=".8"/>
+      {/if}
+    </g>
+    <text x={66+i*132} y="153" textAnchor="middle" fontSize="13" fontWeight="bold" fill={face.edge}>{face.label}</text>
+    <rect x={44+i*132} y="163" width="44" height="23" rx="11" fill={face.fill}/>
+    <text x={66+i*132} y="179" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#334155">{face.score>0?"+":""}{face.score}</text>
+  {/each}
+</svg>
