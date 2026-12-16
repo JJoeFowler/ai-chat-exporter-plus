@@ -1,0 +1,24 @@
+<svg viewBox="0 0 620 460" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="620" height="460" rx="12" fill="#f8fafc"/>
+  <text x="274" y="29" textAnchor="middle" fontSize="17" fontWeight="bold" fill="#0f172a">Sample intensity matrix</text>
+  {#each ["A","B","C","D","E","F"] as letter,i}
+    <text x={125+i*60} y="62" textAnchor="middle" fontSize="13" fontWeight="bold" fill="#475569">{letter}</text>
+    <text x="81" y={104+i*60} textAnchor="end" fontSize="13" fontWeight="bold" fill="#475569">{i+1}</text>
+  {/each}
+  {#each [[8,17,29,40,58,72],[12,25,38,55,68,85],[19,34,52,71,88,96],[26,46,63,82,100,91],[15,31,48,66,79,64],[3,14,24,37,50,43]] as values,row}
+    {#each values as value,col}
+      <rect x={96+col*60} y={70+row*60} width="57" height="57" rx="5" fill={`hsl(${240-value*2.4}, 82%, ${value<20?42:51}%)`} stroke="#ffffff" strokeWidth="1"/>
+      <text x={124.5+col*60} y={104+row*60} textAnchor="middle" fontSize="17" fontWeight="bold" fill={value<25||value>85?"#ffffff":"#172554"}>{value}</text>
+    {/each}
+  {/each}
+  <text x="527" y="52" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#334155">INTENSITY</text>
+  {#each Array.from({length:50},(_,i)=>100-i*2) as value,i}
+    <rect x="501" y={70+i*7.14} width="35" height="7.4" fill={`hsl(${240-value*2.4}, 82%, ${value<20?42:51}%)`}/>
+  {/each}
+  {#each [0,20,40,60,80,100] as value}
+    <line x1="536" y1={70+(100-value)*3.57} x2="544" y2={70+(100-value)*3.57} stroke="#475569"/>
+    <text x="551" y={74+(100-value)*3.57} fontSize="12" fill="#334155">{value}</text>
+  {/each}
+  <text x="518" y="440" textAnchor="middle" fontSize="11" fill="#475569">Low → High</text>
+  <text x="274" y="448" textAnchor="middle" fontSize="11" fill="#475569">Columns A–F · Rows 1–6 · Synthetic data</text>
+</svg>

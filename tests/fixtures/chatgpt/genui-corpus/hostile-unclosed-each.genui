@@ -1,0 +1,1 @@
+<svg viewBox="0 0 10 10">{#each [1, 2, 3] as x}<circle cx={x} r="1"/></svg>

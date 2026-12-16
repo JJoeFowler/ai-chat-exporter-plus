@@ -1,0 +1,1 @@
+<svg viewBox="0 0 10 10">{#each Array.from({length: 1000000000}) as _, i}<circle cx={i} r="1"/>{/each}</svg>

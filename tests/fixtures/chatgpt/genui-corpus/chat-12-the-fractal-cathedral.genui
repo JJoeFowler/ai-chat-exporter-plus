@@ -1,0 +1,79 @@
+<svg viewBox="0 0 700 735" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="cathedral-blue">
+      <stop offset="0%" stopColor="#a5f3fc"/>
+      <stop offset="45%" stopColor="#0284c7"/>
+      <stop offset="100%" stopColor="#172554"/>
+    </radialGradient>
+    <radialGradient id="cathedral-red">
+      <stop offset="0%" stopColor="#fef08a"/>
+      <stop offset="45%" stopColor="#e11d48"/>
+      <stop offset="100%" stopColor="#4c0519"/>
+    </radialGradient>
+    <radialGradient id="cathedral-green">
+      <stop offset="0%" stopColor="#d9f99d"/>
+      <stop offset="45%" stopColor="#059669"/>
+      <stop offset="100%" stopColor="#022c22"/>
+    </radialGradient>
+    <linearGradient id="cathedral-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor="#fef3c7"/>
+      <stop offset="30%" stopColor="#d97706"/>
+      <stop offset="65%" stopColor="#fde68a"/>
+      <stop offset="100%" stopColor="#92400e"/>
+    </linearGradient>
+    <clipPath id="cathedral-clip"><circle cx="0" cy="0" r="295"/></clipPath>
+  </defs>
+  <rect width="700" height="735" rx="12" fill="#1c1917"/>
+  <text x="350" y="33" textAnchor="middle" fontSize="20" letterSpacing="5" fill="#fde68a">THE FRACTAL CATHEDRAL</text>
+  <g transform="translate(350 355)">
+    {#each [315,309,302] as r,i}
+      <circle r={r} fill={i===0?"#0c0a09":i===1?"url(#cathedral-gold)":"#292524"} stroke="#a16207" strokeWidth="1.5"/>
+    {/each}
+    <g clipPath="url(#cathedral-clip)">
+      <circle r="295" fill="#020617"/>
+      {#each Array.from({length:24},(_,i)=>i) as sector}
+        <g transform={`rotate(${sector*15})`}>
+          <path d="M0 0 Q-30 -120 -38 -224 L0 -295 L38 -224 Q30 -120 0 0Z" fill={sector%3===0?"url(#cathedral-red)":sector%3===1?"url(#cathedral-blue)":"url(#cathedral-green)"} stroke="#0c0a09" strokeWidth="3"/>
+          {#each [100,152,204,256] as radius,j}
+            <g transform={`translate(0 ${-radius}) scale(${.4+j*.18})`}>
+              <path d="M0 -39 Q-13 -20 -15 0 Q-9 27 0 39 Q9 27 15 0 Q13 -20 0 -39Z" fill={`hsl(${(sector*15+j*60)%360},80%,55%)`} fillOpacity=".75" stroke="#fcd34d" strokeWidth="1.3"/>
+              {#each [-1,1] as side}
+                <path d={`M0 -28 Q${side*18} -9 ${side*8} 14 Q${side*5} 24 0 30`} stroke="#fffbeb" strokeOpacity=".7" strokeWidth="1" fill="none"/>
+              {/each}
+              <circle r="4" fill="#fef9c3"/>
+            </g>
+          {/each}
+        </g>
+      {/each}
+      {#each Array.from({length:12},(_,i)=>i) as petal}
+        <g transform={`rotate(${petal*30})`}>
+          <path d="M0 -45 C-88 -95 -74 -178 0 -236 C74 -178 88 -95 0 -45Z" fill={petal%2===0?"#4f46e5":"#be123c"} fillOpacity=".38" stroke="url(#cathedral-gold)" strokeWidth="3"/>
+          <path d="M0 -65 C-54 -100 -48 -156 0 -203 C48 -156 54 -100 0 -65Z" stroke="#fde68a" strokeWidth="1.5" fill="none"/>
+          {#each [-25,0,25] as tilt}
+            <g transform={`translate(0 -152) rotate(${tilt})`}>
+              <path d="M0 0 C-22 -16 -16 -42 0 -54 C16 -42 22 -16 0 0Z" stroke="#fef3c7" strokeWidth=".8" fill={tilt===0?"#fbbf24":"#38bdf8"} fillOpacity=".45"/>
+            </g>
+          {/each}
+          <circle cy="-236" r="5" fill="#fde68a" stroke="#78350f"/>
+        </g>
+      {/each}
+      {#each [81,138,190,242,287] as radius,i}
+        <circle r={radius} fill="none" stroke="#0c0a09" strokeWidth="5"/>
+        <circle r={radius} fill="none" stroke="url(#cathedral-gold)" strokeWidth="1.5"/>
+      {/each}
+      <circle r="81" fill="#172554" stroke="#d97706" strokeWidth="3"/>
+      {#each Array.from({length:16},(_,i)=>i) as i}
+        <ellipse cx="0" cy="-33" rx="14" ry="40" transform={`rotate(${i*22.5})`} fill={`hsl(${i*22.5},85%,55%)`} fillOpacity=".6" stroke="#fef3c7" strokeWidth="1.1"/>
+      {/each}
+      <circle r="20" fill="url(#cathedral-gold)" stroke="#fef3c7" strokeWidth="2"/>
+      <circle r="8" fill="#fff7ed"/>
+    </g>
+    {#each Array.from({length:48},(_,i)=>i) as i}
+      <g transform={`rotate(${i*7.5}) translate(0 -308)`}>
+        <path d="M0 -5 L4 0 L0 5 L-4 0Z" fill={i%4===0?"#fef3c7":"#92400e"}/>
+      </g>
+    {/each}
+  </g>
+  <text x="350" y="696" textAnchor="middle" fontSize="12" fill="#fde68a">24 sectors · 96 ornaments · 12 principal petals</text>
+  <text x="350" y="714" textAnchor="middle" fontSize="10" fill="#a8a29e">Three nested levels of rotational symmetry</text>
+</svg>
