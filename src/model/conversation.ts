@@ -134,4 +134,6 @@ export type AttachmentNote =
 
 export interface ConversationOptions {
   artifactVersions: 'latest' | 'all';
+  /** ChatGPT drawings: the chat page's own colours (the default), or always light or dark. */
+  drawingColors?: 'chat' | 'light' | 'dark';
 }

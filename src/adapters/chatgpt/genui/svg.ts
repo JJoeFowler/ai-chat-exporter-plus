@@ -14,9 +14,19 @@
  * The template is handled in three steps: `tokenizeTemplate` cuts the markup
  * into text, `{expression}` and block tokens, `buildTree` nests the blocks,
  * and `render` runs them into plain markup. `toValidSvg` then fixes the names
- * and the root element.
+ * and the root element. One `Budget` covers a whole drawing, every expression
+ * and loop round included, and the markup it builds is capped at
+ * `MAX_MARKUP` characters.
  */
-import { ExprError, evalExpr, matchBrace } from './expr';
+import {
+  boundedFrom,
+  drawingBudget,
+  ExprError,
+  evalExpr,
+  matchBrace,
+  spend,
+  type Budget,
+} from './expr';
 
 /** The names an expression can see: the variables of the `#each` blocks around it. */
 type Scope = Record<string, unknown>;
@@ -54,13 +64,6 @@ type TemplateNode =
  */
 const OMIT = '\u0000omit\u0000';
 
-/**
- * The drawings inside one message's markup, in order: from `<svg` followed by
- * a space or `>` (so `<svgfoo>` does not match) to the nearest `</svg>`. The
- * drawings seen never nest, so the nearest closing tag is the right one.
- */
-export const SVG_ELEMENT = /<svg[\s>][\s\S]*?<\/svg>/g;
-
 /** A block tag's inside: `#each`, `#if`, `:else` or `/each`, and whatever follows the word. */
 const BLOCK_TAG = /^([#:/])(\w+)\s*([\s\S]*)$/;
 
@@ -72,6 +75,25 @@ const ATTRIBUTE_BEFORE = /([\w:-]+)=\s*$/;
 
 /** A key in parentheses at the end of an `#each` head, `(item.id)`, which only matters for re-rendering. */
 const EACH_KEY = /\(.*\)\s*$/;
+
+/** A JSX comment, `{/* … *\/}`, which shows nothing. */
+const JSX_COMMENT = /^\/\*[\s\S]*\*\/$/;
+
+/** A drawing's markup past this many characters is refused rather than built. */
+const MAX_MARKUP = 2_000_000;
+
+/**
+ * Whether markup that was inside a tag (`state`) still is after the plain
+ * text `s`. The text never holds the `{…}` parts, so a `>` in an expression
+ * cannot confuse it; a `{x}` counts as an attribute value only inside a tag.
+ */
+function stillInTag(s: string, state: boolean): boolean {
+  for (const ch of s) {
+    if (ch === '<') state = true;
+    else if (ch === '>') state = false;
+  }
+  return state;
+}
 
 /**
  * The parts of an `#each` head, `EXPR as item, index`: the list's expression,
@@ -100,6 +122,7 @@ function eachHead(head: string): { src: string; item: string; index: string | nu
 function tokenizeTemplate(src: string): TemplateToken[] {
   const out: TemplateToken[] = [];
   let text = '';
+  let inTag = false;
   let i = 0;
   while (i < src.length) {
     if (src[i] !== '{') {
@@ -114,7 +137,13 @@ function tokenizeTemplate(src: string): TemplateToken[] {
       continue;
     }
     const inner = src.slice(i + 1, end).trim();
+    inTag = stillInTag(text, inTag);
     if (text) out.push({ t: 'text', s: text });
+    if (JSX_COMMENT.test(inner)) {
+      text = '';
+      i = end + 1;
+      continue;
+    }
     const block = BLOCK_TAG.exec(inner);
     if (block) {
       const [, sigil, word, rest = ''] = block;
@@ -127,8 +156,8 @@ function tokenizeTemplate(src: string): TemplateToken[] {
       else if (sigil === '/' && word === 'if') out.push({ t: 'endif' });
       else out.push({ t: 'text', s: src.slice(i, end + 1) });
     } else {
-      // An attribute value when the text before it ends with `name=`
-      const attr = ATTRIBUTE_BEFORE.exec(text)?.[1] ?? null;
+      // An attribute value only inside a tag, when the text before it ends with `name=`
+      const attr = inTag ? (ATTRIBUTE_BEFORE.exec(text)?.[1] ?? null) : null;
       out.push({ t: 'expr', src: inner, attr });
     }
     text = '';
@@ -141,7 +170,10 @@ function tokenizeTemplate(src: string): TemplateToken[] {
 /**
  * The tokens nested into a tree: an `#each` holds everything up to its
  * `{/each}`, an `#if` holds each branch up to the next `{:else …}` or its
- * `{/if}`. A closing or `:else` tag with nothing open is an `ExprError`.
+ * `{/if}`. A closing or `:else` tag with nothing open, a block that never
+ * closes (a reply cut off mid-drawing), and a branch after `{:else}` are each
+ * an `ExprError`, so a broken template is kept as its source rather than
+ * drawn wrong.
  */
 function buildTree(tokens: TemplateToken[]): TemplateNode[] {
   let k = 0;
@@ -159,6 +191,7 @@ function buildTree(tokens: TemplateToken[]): TemplateNode[] {
           break;
         case 'each': {
           const body = block(['endeach']);
+          if (tokens[k]?.t !== 'endeach') throw new ExprError('Unclosed {#each}');
           k++;
           nodes.push({ type: 'each', src: tok.src, item: tok.item, index: tok.index, body });
           break;
@@ -168,12 +201,14 @@ function buildTree(tokens: TemplateToken[]): TemplateNode[] {
             { src: tok.src, body: block(['elseif', 'else', 'endif']) },
           ];
           for (let b = tokens[k]; b && b.t !== 'endif'; b = tokens[k]) {
+            if (branches.at(-1)?.src === null) throw new ExprError('A branch after {:else}');
             k++;
             branches.push({
               src: b.t === 'elseif' ? b.src : null,
               body: block(['elseif', 'else', 'endif']),
             });
           }
+          if (tokens[k]?.t !== 'endif') throw new ExprError('Unclosed {#if}');
           k++;
           nodes.push({ type: 'if', branches });
           break;
@@ -194,6 +229,30 @@ const escAttr = (s: string) => escText(s).replace(/"/g, '&quot;');
 /** `strokeWidth` → `stroke-width`: a dash and the lowercase letter before each capital. */
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+/** CSS properties whose plain numbers have no unit, as React leaves them; others get `px`. */
+const UNITLESS = new Set([
+  'opacity',
+  'fill-opacity',
+  'stroke-opacity',
+  'stop-opacity',
+  'flood-opacity',
+  'font-weight',
+  'line-height',
+  'z-index',
+  'flex',
+  'flex-grow',
+  'flex-shrink',
+  'order',
+  'stroke-width',
+  'stroke-miterlimit',
+  'stroke-dashoffset',
+  'stroke-dasharray',
+]);
+
+/** A `style` object's value as CSS: a nonzero number gets `px` unless the property is unitless, as in React. */
+const cssValue = (prop: string, v: unknown) =>
+  typeof v === 'number' && v !== 0 && !UNITLESS.has(prop) ? `${v}px` : show(v);
+
 /**
  * An expression's value as markup text, the way JSX shows it: an array's
  * items joined, nothing for null, undefined or false, and strings, numbers
@@ -212,33 +271,48 @@ function show(v: unknown): string {
  * The tree run into plain markup. An expression in text is escaped; as an
  * attribute value it is quoted and escaped, a `style` object becomes CSS, and
  * an empty value is marked with `OMIT` so `expandTemplate` drops the
- * attribute. An `#each` renders its body once per item, with the item and its
- * index added to a fresh scope; an `#if` renders its first branch whose
- * condition holds.
+ * attribute. An `#each` renders its body once per item of an array, a string
+ * or anything with a `length` (Svelte's `{#each {length: 5} as _, i}`), with
+ * the item and its index added to a fresh scope; null or undefined render
+ * nothing, as in Svelte. An `#if` renders its first branch whose condition
+ * holds. Every expression and loop round spends from `budget`.
  */
-function render(nodes: TemplateNode[], scope: Scope): string {
+function render(nodes: TemplateNode[], scope: Scope, budget: Budget): string {
   let out = '';
   for (const n of nodes) {
+    if (out.length > MAX_MARKUP) throw new ExprError('The drawing is too large');
     if (n.type === 'text') out += n.s;
     else if (n.type === 'expr') {
-      const v = evalExpr(n.src, scope);
+      const v = evalExpr(n.src, scope, budget);
       if (!n.attr) out += escText(show(v));
       else if (v === null || v === undefined || v === false) out += OMIT;
       else if (n.attr === 'style' && typeof v === 'object' && !Array.isArray(v)) {
-        const css = Object.entries(v as Scope).map(([k, val]) => `${kebab(k)}:${show(val)}`);
+        const css = Object.entries(v as Scope).map(
+          ([k, val]) => `${kebab(k)}:${cssValue(kebab(k), val)}`,
+        );
         out += `"${escAttr(css.join(';'))}"`;
       } else out += `"${escAttr(Array.isArray(v) ? v.map(show).join(' ') : show(v))}"`;
     } else if (n.type === 'each') {
-      const list = evalExpr(n.src, scope);
-      const items: unknown[] = Array.isArray(list) ? list : [];
-      items.forEach((item, i) => {
+      const list = evalExpr(n.src, scope, budget);
+      if (list === null || list === undefined) continue;
+      const listLike =
+        typeof list === 'string' ||
+        Array.isArray(list) ||
+        (typeof list === 'object' && typeof (list as { length?: unknown }).length === 'number');
+      if (!listLike) throw new ExprError('{#each} needs a list');
+      const items: unknown[] = Array.isArray(list)
+        ? (list as unknown[])
+        : boundedFrom(budget)(list);
+      for (const [i, item] of items.entries()) {
+        spend(budget);
         const inner: Scope = Object.assign(Object.create(null) as Scope, scope, { [n.item]: item });
         if (n.index) inner[n.index] = i;
-        out += render(n.body, inner);
-      });
+        out += render(n.body, inner, budget);
+        if (out.length > MAX_MARKUP) throw new ExprError('The drawing is too large');
+      }
     } else {
-      const branch = n.branches.find((b) => b.src === null || evalExpr(b.src, scope));
-      if (branch) out += render(branch.body, scope);
+      const branch = n.branches.find((b) => b.src === null || evalExpr(b.src, scope, budget));
+      if (branch) out += render(branch.body, scope, budget);
     }
   }
   return out;
@@ -249,8 +323,8 @@ function render(nodes: TemplateNode[], scope: Scope): string {
  * values only. Attributes marked with `OMIT` are removed with the space
  * before them, so `<rect fill={null} x="1"/>` becomes `<rect x="1"/>`.
  */
-export function expandTemplate(markup: string): string {
-  return render(buildTree(tokenizeTemplate(markup)), {}).replace(
+export function expandTemplate(markup: string, budget: Budget = drawingBudget()): string {
+  return render(buildTree(tokenizeTemplate(markup)), {}, budget).replace(
     new RegExp(`\\s[\\w:-]+=\\s*${OMIT}`, 'g'),
     '',
   );
@@ -323,20 +397,25 @@ const svgAttributeName = (name: string) =>
   RENAMED[name] ?? (SVG_CAMEL.has(name) || !CAMEL_CASE.test(name) ? name : kebab(name));
 
 /**
- * An opening or self-closing tag: its name, then its attributes (anything up
- * to the closing `>` that is not another `<` or `>`), then an optional `/`.
- * Closing tags (`</g>`) do not match, as they have no attributes to rename.
+ * An opening or self-closing tag: its name, then its attributes, then an
+ * optional `/`. A quoted value is taken whole, so a `>` inside one (a title
+ * like "a > b") does not end the tag. Closing tags (`</g>`) do not match, as
+ * they have no attributes to rename.
  */
-const TAG = /<([a-zA-Z][\w:-]*)(\s[^<>]*?)?(\/?)>/g;
+const TAG = /<([a-zA-Z][\w:-]*)((?:[^<>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
 
 /**
- * An attribute name inside a tag: a space, then the name, checked to be
- * followed by `=` so words inside a quoted value are left alone.
+ * One whole attribute: a space, its name, then its quoted value kept as it
+ * is. Matching the value too means a word inside it that looks like an
+ * attribute (`aria-label="use strokeWidth=2"`) is never renamed.
  */
-const ATTRIBUTE_NAME = /(\s)([A-Za-z_][\w:-]*)(?=\s*=)/g;
+const ATTRIBUTE_NAME = /(\s)([A-Za-z_][\w:-]*)(\s*=\s*(?:"[^"]*"|'[^']*'))/g;
 
-/** The root `<svg …>` tag with its attributes. */
-const SVG_ROOT = /<svg\b([^>]*)>/;
+/** The root `<svg …>` tag with its attributes, including quoted values that hold a `>`. */
+const SVG_ROOT = /<svg\b((?:[^<>"']|"[^"]*"|'[^']*')*)>/;
+
+/** An `&` that does not start an entity such as `&amp;` or `&#38;`; JSX allows it, XML does not. */
+const BARE_AMPERSAND = /&(?!#?\w+;)/g;
 
 /** A `width` or `height` given in percent, which only meant something inside the chat column. */
 const PERCENT_SIZE = /\s(width|height)="[\d.]*%"/g;
@@ -356,24 +435,29 @@ export const DEFAULT_FONT =
   'system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif';
 
 /**
- * JSX attribute names to SVG ones; the root gets a namespace, a colour and a
- * font, and loses its percent size. The colour and font are set on the root
- * only when the drawing did not set its own, so nothing it chose is changed.
+ * JSX attribute names to SVG ones, and any bare `&` escaped; the root gets a
+ * namespace (and the xlink one when `xlink:` is used), a colour and a font,
+ * and loses its percent size. The colour and font are set on the root only
+ * when the drawing did not set its own, so nothing it chose is changed.
  */
 export function toValidSvg(
   svg: string,
   { ink = DEFAULT_INK, font = DEFAULT_FONT }: SvgOptions = {},
 ): string {
-  const fixed = svg.replace(TAG, (_tag, name: string, attrs = '', close: string) => {
-    const renamed = (attrs as string).replace(
-      ATTRIBUTE_NAME,
-      (_m, sp: string, attr: string) => sp + svgAttributeName(attr),
-    );
-    return `<${name}${renamed}${close}>`;
-  });
+  const fixed = svg
+    .replace(BARE_AMPERSAND, '&amp;')
+    .replace(TAG, (_tag, name: string, attrs = '', close: string) => {
+      const renamed = (attrs as string).replace(
+        ATTRIBUTE_NAME,
+        (_m, sp: string, attr: string, value: string) => sp + svgAttributeName(attr) + value,
+      );
+      return `<${name}${renamed}${close}>`;
+    });
   return fixed.replace(SVG_ROOT, (_m, attrs: string) => {
     let a = attrs.replace(PERCENT_SIZE, '');
     if (!/\sxmlns=/.test(a)) a += ' xmlns="http://www.w3.org/2000/svg"';
+    if (/\sxlink:/.test(fixed) && !/\sxmlns:xlink=/.test(a))
+      a += ' xmlns:xlink="http://www.w3.org/1999/xlink"';
     if (!/\scolor=/.test(a)) a += ` color="${ink}"`;
     if (!/\sfont-family=/.test(a)) a += ` font-family="${font}"`;
     return `<svg${a}>`;

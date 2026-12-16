@@ -6,8 +6,9 @@
  * It runs on the chat page, where ChatGPT itself draws these drawings, so the
  * browser is known to render them there. A page whose security policy refused
  * the `data:` image would make `svgToPngDataUrl` throw; the adapter then saves
- * the SVG itself instead (adapter.ts, `drawingSource`).
+ * the source as plain text instead (adapter.ts, `drawingSource`).
  */
+import { DEFAULT_INK } from './svg';
 
 /** Long side of the PNG: sharp in print and on a large screen, small enough to send between contexts. */
 export const PNG_LONG_EDGE = 2000;
@@ -15,6 +16,37 @@ export const PNG_LONG_EDGE = 2000;
 const MAX_SCALE = 8;
 /** Canvas limits vary by browser; stay well inside them. */
 const MAX_EDGE = 8192;
+
+/** The colours a drawing is drawn in: its `currentColor` and the background behind it. */
+export interface DrawingColors {
+  ink: string;
+  background: string;
+}
+
+/** Light: dark grey on white, readable in any light note. */
+export const LIGHT_COLORS: DrawingColors = { ink: DEFAULT_INK, background: '#ffffff' };
+
+/** Dark: ChatGPT's dark theme, light grey on its dark grey. */
+export const DARK_COLORS: DrawingColors = { ink: '#ececec', background: '#212121' };
+
+/** A computed background that shows nothing: fully transparent, so the colour behind it counts. */
+const TRANSPARENT = /^(?:transparent|rgba\(.*,\s*0\))$/;
+
+/**
+ * The chat page's own colours, so a drawing looks as it did there: the text
+ * colour of the conversation (what `currentColor` was) and the first solid
+ * background behind it. Null without a page, or when neither can be read.
+ */
+export function chatColors(): DrawingColors | null {
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') return null;
+  const main = document.querySelector('main') ?? document.body;
+  const ink = getComputedStyle(main).color;
+  for (let el: Element | null = main; el; el = el.parentElement) {
+    const background = getComputedStyle(el).backgroundColor;
+    if (background && !TRANSPARENT.test(background)) return ink ? { ink, background } : null;
+  }
+  return null;
+}
 
 /** A size in pixels or, for a drawing's own size, in its user units. */
 export interface PngSize {
@@ -60,8 +92,9 @@ export function drawingSize(svg: Element): PngSize {
 }
 
 /**
- * A white-backed PNG of `svgText` as a `data:` URL. Throws when the SVG does
- * not parse or load.
+ * A PNG of `svgText` as a `data:` URL, on the `colors` background, with the
+ * default ink that `toValidSvg` supplied swapped for `colors.ink` (a colour the
+ * drawing chose itself is kept). Throws when the SVG does not parse or load.
  *
  * The drawing is given an explicit width and height at the PNG's size, so the
  * browser draws it at full resolution rather than scaling up a small bitmap,
@@ -69,7 +102,11 @@ export function drawingSize(svg: Element): PngSize {
  * being cropped. It is loaded from a `data:` URL, not a blob URL, so it never
  * leaves the page's own origin and the canvas stays readable.
  */
-export async function svgToPngDataUrl(svgText: string, longEdge = PNG_LONG_EDGE): Promise<string> {
+export async function svgToPngDataUrl(
+  svgText: string,
+  colors: DrawingColors = LIGHT_COLORS,
+  longEdge = PNG_LONG_EDGE,
+): Promise<string> {
   const doc = new DOMParser().parseFromString(svgText, 'image/svg+xml');
   const root = doc.documentElement;
   if (root.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length) {
@@ -80,6 +117,7 @@ export async function svgToPngDataUrl(svgText: string, longEdge = PNG_LONG_EDGE)
   if (!root.getAttribute('viewBox') && natural.width && natural.height) {
     root.setAttribute('viewBox', `0 0 ${natural.width} ${natural.height}`);
   }
+  if (root.getAttribute('color') === DEFAULT_INK) root.setAttribute('color', colors.ink);
   root.setAttribute('width', String(size.width));
   root.setAttribute('height', String(size.height));
   const source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(root))}`;
@@ -95,8 +133,8 @@ export async function svgToPngDataUrl(svgText: string, longEdge = PNG_LONG_EDGE)
   canvas.height = size.height;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('No canvas to draw on');
-  // White first: a PNG of a drawing with no background of its own would otherwise be transparent.
-  context.fillStyle = '#ffffff';
+  // The background first: a PNG of a drawing with no background of its own would otherwise be transparent.
+  context.fillStyle = colors.background;
   context.fillRect(0, 0, size.width, size.height);
   context.drawImage(image, 0, 0, size.width, size.height);
   return canvas.toDataURL('image/png');

@@ -379,4 +379,33 @@ describe('renderMarkdown: inline attachments', () => {
     // Assert: the vault's embed in place of the link.
     expect(md).toContain('![[files/diagram-01.png]]');
   });
+
+  // The renderer is shared by every platform: text that merely shows the
+  // placeholder syntax, in a message with no such attachment, is not touched.
+  it('leaves placeholder-like text alone in a message without that inline attachment', () => {
+    // Arrange: the same text, but the message has no inline attachment.
+    const paths = new Map([['d1:visual:1', 'files/diagram-01.png']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([]), { ...base, attachmentPaths: paths });
+
+    // Assert: the text exactly as written.
+    expect(md).toContain('![Two \\[equal\\] parts](cc-attachment:d1:visual:1)');
+  });
+
+  // A drawing that could not be drawn is saved as its source in a .svg.txt
+  // file: an image embed of a text file would show nothing.
+  it('links a saved inline file that is not a picture as an ordinary link', () => {
+    // Arrange: the drawing was kept as its source.
+    const paths = new Map([['d1:visual:1', 'files/diagram-01.svg.txt']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([{ ...drawing, name: 'diagram-01.svg.txt' }]), {
+      ...base,
+      attachmentPaths: paths,
+    });
+
+    // Assert: a plain link, not an image.
+    expect(md).toContain('Look:\n\n[Two \\[equal\\] parts](files/diagram-01.svg.txt)\n\nDone.');
+  });
 });

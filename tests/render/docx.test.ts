@@ -167,3 +167,20 @@ describe('imageSize', () => {
     expect(imageSize(new Uint8Array([1, 2, 3]))).toBeNull();
   });
 });
+
+describe('renderDocx: pictures Word cannot embed', () => {
+  // Word embeds png, jpeg and gif only. An inline WebP search picture, or a
+  // drawing kept as its .svg.txt source, used to leave just its title, with no
+  // way to reach the saved file.
+  it('links a picture it cannot embed instead of leaving only its title', () => {
+    // Arrange: an inline WebP image in the note.
+    const markdown = 'A dog:\n\n![A Shiba Inu](files/web-image-01.webp)';
+
+    // Act: render the Word document.
+    const { document, text } = open(markdown);
+
+    // Assert: a hyperlink with the title as its text, pointing at the saved file.
+    expect(document).toMatch(/<w:hyperlink r:id="rId\d+">[\s\S]*A Shiba Inu[\s\S]*<\/w:hyperlink>/);
+    expect(text('word/_rels/document.xml.rels')).toContain('Target="files/web-image-01.webp"');
+  });
+});

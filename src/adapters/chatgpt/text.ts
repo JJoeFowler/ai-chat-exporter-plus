@@ -92,18 +92,103 @@ export function sandboxPaths(markdown: string): string[] {
   ];
 }
 
+/** A line that opens a fenced code block: three or more backticks or tildes, then the info string. Layout markup may indent it. */
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})(.*)$/;
+
+/** A line that could close a fenced code block: only backticks or tildes. */
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
+
+/** Whether `line` closes the fence opened by `marker`: the same character, at least as many, and nothing after. */
+function closesFence(line: string, marker: string): boolean {
+  const close = FENCE_CLOSE.exec(line)?.[1];
+  return !!close && close[0] === marker[0] && close.length >= marker.length;
+}
+
+/** A fenced code block: where it starts and ends in the text, and the first word of its info string. */
+export interface CodeFence {
+  /** Offset of the opening fence line. */
+  start: number;
+  /** Offset just after the closing fence line, or the end of the text when it never closes. */
+  end: number;
+  /** The language word after the opening fence (`svg` in ```` ```svg ````), lower case, or empty. */
+  language: string;
+  /** The text between the fence lines. */
+  body: string;
+}
+
+/**
+ * The top-level fenced code blocks of `markdown`, in order. As in CommonMark, a
+ * block ends only at a line of the same character at least as long as the one
+ * that opened it, so a ```` ``` ```` inside a ```` ```` ```` block is content, not
+ * a new block, and a block left open runs to the end of the text.
+ */
+export function codeFences(markdown: string): CodeFence[] {
+  const fences: CodeFence[] = [];
+  let open: { marker: string; start: number; language: string; bodyStart: number } | null = null;
+  let at = 0;
+  for (const line of markdown.split('\n')) {
+    const next = at + line.length + 1;
+    if (open) {
+      if (closesFence(line, open.marker)) {
+        fences.push({
+          start: open.start,
+          end: Math.min(next, markdown.length),
+          language: open.language,
+          body: markdown.slice(open.bodyStart, at).replace(/\n$/, ''),
+        });
+        open = null;
+      }
+    } else {
+      const fence = FENCE_OPEN.exec(line);
+      if (fence?.[1] && !(fence[1][0] === '`' && fence[2]?.includes('`'))) {
+        const language = (fence[2] ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+        open = {
+          marker: fence[1],
+          start: at,
+          language,
+          bodyStart: Math.min(next, markdown.length),
+        };
+      }
+    }
+    at = next;
+  }
+  if (open) {
+    fences.push({
+      start: open.start,
+      end: markdown.length,
+      language: open.language,
+      body: markdown.slice(open.bodyStart),
+    });
+  }
+  return fences;
+}
+
 /**
  * A rich answer's layout as plain Markdown: the tags go, the text in them stays,
  * each line of a `<row>` or `<box>` a paragraph of its own (unindented, or it
- * would read as code). Code blocks are left as they are.
+ * would read as code). Code blocks are left exactly as they are, inside a
+ * layout block too, and a fence closes only at a matching fence, so a
+ * ```` ``` ```` example inside a ```` ```` ```` block stays part of it.
  */
 export function flattenLayout(markdown: string): string {
   let depth = 0;
-  let fence = false;
+  let fence: string | null = null;
   const out: string[] = [];
   for (const line of markdown.split('\n')) {
-    if (depth === 0 && /^\s*(```|~~~)/.test(line)) fence = !fence;
-    const tags = fence ? null : line.match(LAYOUT_TAG);
+    if (fence) {
+      const closes = closesFence(line, fence);
+      out.push(closes && depth > 0 ? line.trimStart() : line);
+      if (closes) fence = null;
+      continue;
+    }
+    const open = FENCE_OPEN.exec(line);
+    if (open?.[1] && !(open[1][0] === '`' && open[2]?.includes('`'))) {
+      fence = open[1];
+      // Inside a layout block the fence is indented like the markup; unindented it stays a fence.
+      out.push(depth > 0 ? line.trimStart() : line);
+      continue;
+    }
+    const tags = line.match(LAYOUT_TAG);
     if (!tags && depth === 0) {
       out.push(line);
       continue;

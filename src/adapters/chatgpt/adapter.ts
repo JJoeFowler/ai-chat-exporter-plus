@@ -21,7 +21,15 @@ import {
   sessionSchema,
   type RawConversationItem,
 } from './schema';
-import { svgToPngDataUrl } from './genui/raster';
+import {
+  chatColors,
+  DARK_COLORS,
+  LIGHT_COLORS,
+  svgToPngDataUrl,
+  type DrawingColors,
+} from './genui/raster';
+import { isPictureUrl } from './genui/visuals';
+import { imageTypeOf, withImageExtension } from '../../util/image-type';
 import { Pacer } from './pacer';
 import { CHATGPT_ORIGIN, chatgptConversationId, chatgptProjectId } from './urls';
 
@@ -31,6 +39,19 @@ const PAGE_SIZE = 100;
 const PAGE_OVERLAP = 5;
 const MAX_LIST_PAGES = 500;
 const DEFAULT_OPTIONS: ConversationOptions = { artifactVersions: 'latest' };
+
+/** A search picture is read on the page only up to this size; a bigger one goes as its link. */
+const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+/** A picture that takes longer than this to read on the page goes as its link. */
+const PICTURE_TIMEOUT_MS = 15_000;
+/**
+ * What one chat may carry as `data:` URLs from the chat page to the background,
+ * well under Chrome's 64 MiB message limit; past it, pictures go as links and
+ * drawings as their source.
+ */
+const MAX_CHAT_DATA_BYTES = 40 * 1024 * 1024;
+/** How much bigger bytes get as base64 in a `data:` URL, rounded up. */
+const BASE64_GROWTH = 1.4;
 /**
  * ChatGPT answers 429 to a run of quick requests (a Team workspace, 2026-10-15:
  * most of 16 conversations in a row, even 4 s apart) and lets go after a few
@@ -287,16 +308,19 @@ export class ChatgptAdapter implements PlatformAdapter {
       ...conversation.messages,
       ...conversation.branches.flatMap((b) => b.messages),
     ].flatMap((m) => m.attachments);
+    // What the drawings and pictures will look like, and how much data they may carry.
+    const colors = drawingColors(options.drawingColors);
+    let carried = 0;
     for (const attachment of attachments) {
       const ref = files.get(attachment.id);
       if (!ref) continue;
       // Generative-UI visuals are not ChatGPT files: a drawing is made here, a picture read here.
       if (ref.kind === 'drawing') {
-        await drawingSource(attachment, ref.svg);
+        carried += await drawingSource(attachment, ref, colors, MAX_CHAT_DATA_BYTES - carried);
         continue;
       }
       if (ref.kind === 'picture') {
-        attachment.source = { kind: 'url', url: await this.pictureUrl(ref.url) };
+        carried += await this.pictureSource(attachment, ref.url, MAX_CHAT_DATA_BYTES - carried);
         continue;
       }
       const url = await this.downloadUrl(id, ref);
@@ -421,24 +445,59 @@ export class ChatgptAdapter implements PlatformAdapter {
   }
 
   /**
-   * A search picture as a `data:` URL read here, on the chat page, so that no
-   * sink needs access to images.openai.com; the picture's own URL when the page
-   * may not read it (images.openai.com does not allow it, or it fails). That URL
-   * still saves into Downloads, and into a ZIP or a folder once the user has
-   * allowed images.openai.com on the options page.
+   * A search picture's bytes, read here on the chat page without cookies, so
+   * that no sink needs access to images.openai.com; or null when the page may
+   * not read it (images.openai.com does not allow it, or it fails), it is
+   * bigger than `MAX_PICTURE_BYTES`, it takes longer than `PICTURE_TIMEOUT_MS`,
+   * or the request ended up anywhere but images.openai.com.
    */
-  private async pictureUrl(url: string): Promise<string> {
+  private async readPicture(url: string): Promise<Blob | null> {
     try {
-      const response = await this.fetchFn(url, { credentials: 'omit' });
-      if (!response.ok) return url;
-      return await blobToDataUrl(await response.blob());
+      const response = await this.fetchFn(url, {
+        credentials: 'omit',
+        signal: AbortSignal.timeout(PICTURE_TIMEOUT_MS),
+      });
+      if (!response.ok || !isPictureUrl(response.url || url)) return null;
+      if (Number(response.headers.get('content-length')) > MAX_PICTURE_BYTES) return null;
+      const blob = await response.blob();
+      return blob.size > MAX_PICTURE_BYTES ? null : blob;
     } catch (error) {
       log.info(
         'ChatGPT picture not read on the page',
         error instanceof Error ? error.message : error,
       );
-      return url;
+      return null;
     }
+  }
+
+  /**
+   * Fills in a search picture's source: its bytes as a `data:` URL, named after
+   * the type they really are (OpenAI's copy need not match the original's
+   * extension); or its link when the page cannot read it or `room` (what is
+   * left of the chat's data budget) is spent. A link is saved by the sink once
+   * images.openai.com is allowed, and its name is corrected from the bytes
+   * before the files are planned (`recompressed`). An answer that is not a
+   * picture at all is marked unavailable rather than saved as one. Returns the
+   * bytes it added to the chat.
+   */
+  private async pictureSource(attachment: Attachment, url: string, room: number): Promise<number> {
+    const blob = room > 0 ? await this.readPicture(url) : null;
+    if (!blob || blob.size * BASE64_GROWTH > room) {
+      attachment.source = { kind: 'url', url };
+      attachment.note = 'recompressed';
+      return 0;
+    }
+    const type = imageTypeOf(new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
+    if (!type) {
+      attachment.note = 'unavailable';
+      attachment.unavailableReason = 'images.openai.com did not return a picture';
+      return 0;
+    }
+    attachment.name = withImageExtension(attachment.name, type.mime);
+    attachment.mime = type.mime;
+    const data = await blobToDataUrl(blob, type.mime);
+    attachment.source = { kind: 'url', url: data };
+    return data.length;
   }
 
   /**
@@ -538,31 +597,55 @@ export class ChatgptAdapter implements PlatformAdapter {
   }
 }
 
-/**
- * A generative-UI drawing as a PNG drawn by the page's own renderer; as the SVG
- * itself when it will not draw (a strict page policy, a malformed drawing).
- */
-async function drawingSource(attachment: Attachment, svg: string): Promise<void> {
-  try {
-    attachment.source = { kind: 'url', url: await svgToPngDataUrl(svg) };
-  } catch (error) {
-    log.info('ChatGPT drawing kept as SVG', error instanceof Error ? error.message : error);
-    attachment.name = attachment.name.replace(/\.png$/, '.svg');
-    attachment.mime = 'image/svg+xml';
-    attachment.source = { kind: 'text', text: svg, mime: 'image/svg+xml' };
-  }
+/** The colours to draw in: the chat page's own (when they can be read), or always light or dark. */
+function drawingColors(choice: ConversationOptions['drawingColors']): DrawingColors {
+  if (choice === 'light') return LIGHT_COLORS;
+  if (choice === 'dark') return DARK_COLORS;
+  return chatColors() ?? LIGHT_COLORS;
 }
 
 /**
- * A blob as a `data:` URL, without FileReader, which a worker or Node lacks.
+ * Fills in a generative-UI drawing's source: a PNG drawn by the page's own
+ * renderer, in `colors`. A drawing whose template could not be run, that will
+ * not draw (a strict page policy, a malformed drawing), or that no longer fits
+ * in `room` is kept as its source in a plain-text `.svg.txt` file instead: an
+ * `.svg` opened on its own is a web page that could run whatever the markup
+ * holds, and nothing here removes that. Returns the bytes it added to the chat.
+ */
+async function drawingSource(
+  attachment: Attachment,
+  ref: { svg: string; sourceOnly?: true },
+  colors: DrawingColors,
+  room: number,
+): Promise<number> {
+  if (!ref.sourceOnly) {
+    try {
+      const png = await svgToPngDataUrl(ref.svg, colors);
+      if (png.length <= room) {
+        attachment.source = { kind: 'url', url: png };
+        return png.length;
+      }
+      log.info('ChatGPT drawing kept as source: the chat carries too much data already');
+    } catch (error) {
+      log.info('ChatGPT drawing kept as source', error instanceof Error ? error.message : error);
+    }
+  }
+  attachment.name = attachment.name.replace(/\.png$/, '.svg.txt');
+  attachment.mime = 'text/plain';
+  attachment.source = { kind: 'text', text: ref.svg, mime: 'text/plain' };
+  return 0;
+}
+
+/**
+ * A blob as a `data:` URL of type `mime`, without FileReader, which Node lacks.
  * The bytes go through btoa in slices, since one call with every byte as an
  * argument overflows the call stack for a large picture.
  */
-async function blobToDataUrl(blob: Blob): Promise<string> {
+async function blobToDataUrl(blob: Blob, mime = blob.type): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = '';
   for (let at = 0; at < bytes.length; at += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   }
-  return `data:${blob.type || 'application/octet-stream'};base64,${btoa(binary)}`;
+  return `data:${mime || 'application/octet-stream'};base64,${btoa(binary)}`;
 }

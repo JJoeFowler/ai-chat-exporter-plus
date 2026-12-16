@@ -1,4 +1,5 @@
 import type { Attachment, Block, Conversation, Message } from '../model/conversation';
+import { inlineIdsOf, placeInlineFiles } from './markdown';
 
 /**
  * A note as JSON, for people who process their chats themselves: the
@@ -41,11 +42,19 @@ function attachment(a: Attachment, o: JsonOptions) {
 }
 
 function message(m: Message, o: JsonOptions) {
+  // Inline pictures and drawings: the text links the saved file, as the Markdown note does.
+  const inlineIds = inlineIdsOf(m);
   return {
     id: m.id,
     role: m.role,
     createdAt: m.createdAt,
-    blocks: m.blocks.filter((b) => keep(b, o)),
+    blocks: m.blocks
+      .filter((b) => keep(b, o))
+      .map((b) =>
+        b.type === 'text' && inlineIds.size
+          ? { ...b, markdown: placeInlineFiles(b.markdown, o, inlineIds) }
+          : b,
+      ),
     attachments: m.attachments.map((a) => attachment(a, o)),
   };
 }

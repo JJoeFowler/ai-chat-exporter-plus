@@ -783,9 +783,13 @@ STRINGS = {
         "Картинки из поиска изображений ChatGPT",
     ),
     "optionsChatgptPicturesHint": (
-        "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself; allowing access here also saves them into a ZIP or a folder you chose when it cannot. Without it they still go into Downloads.",
-        "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама; если разрешить доступ здесь, они сохранятся в ZIP или выбранную папку и тогда, когда она не может. Без этого они всё равно сохраняются в «Загрузки».",
+        "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself. When it cannot, a picture is saved only if access is allowed here, whatever the destination: an export with files into Downloads is a ZIP too.",
+        "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама. Если не может, картинка сохранится, только если здесь разрешён доступ, куда бы ни шёл экспорт: экспорт с файлами в «Загрузки» — это тоже ZIP.",
     ),
+    "optionsDrawingColors": ("Colours of ChatGPT drawings", "Цвета рисунков ChatGPT"),
+    "optionsDrawingColorsChat": ("As in the chat", "Как в чате"),
+    "optionsDrawingColorsLight": ("Light", "Светлые"),
+    "optionsDrawingColorsDark": ("Dark", "Тёмные"),
     "optionsChatgptPicturesAllow": ("Allow images.openai.com", "Разрешить images.openai.com"),
     "optionsChatgptPicturesAllowed": (
         "Allowed: pictures from ChatGPT image searches are saved everywhere.",
