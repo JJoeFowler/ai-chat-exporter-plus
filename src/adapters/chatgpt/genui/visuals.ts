@@ -25,7 +25,7 @@
  * line and would take the drawings' `<text>` labels with them.
  */
 import type { RawGenui } from '../schema';
-import { codeFences } from '../text';
+import { codeFences, WRITING_BLOCK } from '../text';
 import { matchBrace } from './expr';
 import { genuiSvgToSvg, toValidSvg } from './svg';
 
@@ -269,15 +269,24 @@ function codeBlockTags(markup: string): string {
 }
 
 /**
- * Where code sits in the text: its fenced blocks (in block quotes and list
- * items too) and its inline code spans, as [start, end) offsets in order.
+ * Where code sits in the text, as [start, end) offsets in order: its fenced
+ * blocks (in block quotes and list items too), its inline code spans, and its
+ * canvases (`<WritingBlock>`), whose content is saved as a file of its own and
+ * must reach it exactly as written, SVG and image tags included.
  */
 function codeRanges(text: string): [number, number][] {
-  const fences = codeFences(text).map((f): [number, number] => [f.start, f.end]);
+  const canvases = [...text.matchAll(WRITING_BLOCK)].map((m): [number, number] => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  const fences = codeFences(text)
+    .map((f): [number, number] => [f.start, f.end])
+    .filter(([start]) => !canvases.some(([a, b]) => start >= a && start < b));
+  const outside = [...canvases, ...fences];
   const spans = [...text.matchAll(INLINE_CODE)]
     .map((m): [number, number] => [m.index, m.index + m[0].length])
-    .filter(([start]) => !fences.some(([a, b]) => start >= a && start < b));
-  return [...fences, ...spans].sort((a, b) => a[0] - b[0]);
+    .filter(([start]) => !outside.some(([a, b]) => start >= a && start < b));
+  return [...outside, ...spans].sort((a, b) => a[0] - b[0]);
 }
 
 /** Whether the text at `offset` is inside one of the code ranges. */

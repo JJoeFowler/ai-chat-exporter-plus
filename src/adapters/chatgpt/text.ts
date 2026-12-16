@@ -22,7 +22,8 @@ export interface CleanContext {
 }
 
 const MARKER = /([^]*)?([^]*)/g;
-const WRITING_BLOCK = /<WritingBlock\b([^>]*)>([\s\S]*?)<\/WritingBlock>/g;
+/** A canvas written into the reply: its attributes (group 1) and its content (group 2). */
+export const WRITING_BLOCK = /<WritingBlock\b([^>]*)>([\s\S]*?)<\/WritingBlock>/g;
 const CITE = /<Cite\s+refs=\{(\[[^\]]*\])\}\s*\/>/g;
 const ENTITY = /<Entity\b([^>]*?)\/>/g;
 const FILE_CITE = /<FileCite\b[^>]*?\/>/g;

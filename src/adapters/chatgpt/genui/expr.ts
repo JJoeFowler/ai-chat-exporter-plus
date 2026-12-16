@@ -286,12 +286,32 @@ const NUMBER = /^(?:0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/;
 /** An identifier as JavaScript allows it: a letter, `_` or `$`, then letters, digits, `_` or `$`. */
 const IDENTIFIER = /^[A-Za-z_$][\w$]*/;
 
-/** A backslash and the character it escapes, inside a quoted string. */
-const ESCAPE = /\\(.)/g;
+/**
+ * A backslash and what it escapes: a Unicode escape (`\u03c0`, `\u{1F600}`),
+ * a hexadecimal one (`\x41`), or any single character. Anchored where a
+ * backslash was found, for template literals; `ESCAPE` finds them all.
+ */
+const ESCAPE_AT = /\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])/y;
+const ESCAPE = new RegExp(ESCAPE_AT.source, 'g');
 
-/** The character an escape like `\n` stands for; any other escaped character stands for itself. */
-const unescapeChar = (ch: string | undefined): string =>
-  ({ n: '\n', t: '\t', r: '\r', '0': '\0' })[ch ?? ''] ?? ch ?? '';
+/**
+ * The text an escape stands for, given what follows the backslash: a
+ * character by its code for `\u` and `\x`, as in JavaScript, so `'\u03c0'`
+ * is π; `\n`, `\t`, `\r` and `\0` as usual; any other character itself. A
+ * `\u` or `\x` without its hexadecimal digits is an `ExprError`, so a drawing
+ * whose labels cannot be read is kept as its source rather than drawn with
+ * the wrong text.
+ */
+function unescapeChar(escaped: string | undefined): string {
+  const code = /^u\{([0-9a-fA-F]+)\}$|^u([0-9a-fA-F]{4})$|^x([0-9a-fA-F]{2})$/.exec(escaped ?? '');
+  if (code) {
+    const point = Number.parseInt(code[1] ?? code[2] ?? code[3] ?? '', 16);
+    if (point > 0x10ffff) throw new ExprError('Bad Unicode escape');
+    return String.fromCodePoint(point);
+  }
+  if (escaped === 'u' || escaped === 'x') throw new ExprError(`Bad \\${escaped} escape`);
+  return { n: '\n', t: '\t', r: '\r', '0': '\0' }[escaped ?? ''] ?? escaped ?? '';
+}
 
 /**
  * The index of the quote that closes the string opening at `i`. A backslash
@@ -381,8 +401,10 @@ function tokenize(src: string): Token[] {
       let s = '';
       while (j < src.length && src[j] !== '`') {
         if (src[j] === '\\') {
-          s += unescapeChar(src[j + 1]);
-          j += 2;
+          ESCAPE_AT.lastIndex = j;
+          const escape = ESCAPE_AT.exec(src);
+          s += unescapeChar(escape?.[1]);
+          j += escape?.[0].length ?? 2;
         } else if (src[j] === '$' && src[j + 1] === '{') {
           const end = matchBrace(src, j + 1);
           quasis.push(s);
