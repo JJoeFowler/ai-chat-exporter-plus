@@ -1,7 +1,9 @@
 # CodingCat AI Chat Exporter
 
+<!-- Static until shields.io's users badge works again (badges/shields#12365); then back to img.shields.io/chrome-web-store/users/edkifblojljojogodolgmffacaiahkjk -->
+
 [![Chrome Web Store](https://img.shields.io/chrome-web-store/v/edkifblojljojogodolgmffacaiahkjk?label=chrome%20web%20store)](https://chromewebstore.google.com/detail/codingcat-ai-chat-exporte/edkifblojljojogodolgmffacaiahkjk)
-[![Users](https://img.shields.io/chrome-web-store/users/edkifblojljojogodolgmffacaiahkjk)](https://chromewebstore.google.com/detail/codingcat-ai-chat-exporte/edkifblojljojogodolgmffacaiahkjk)
+[![Users](https://img.shields.io/badge/users-311-blue)](https://chromewebstore.google.com/detail/codingcat-ai-chat-exporte/edkifblojljojogodolgmffacaiahkjk)
 [![CI](https://github.com/nikolaylosev/ai-chat-exporter/actions/workflows/ci.yml/badge.svg)](https://github.com/nikolaylosev/ai-chat-exporter/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/nikolaylosev/ai-chat-exporter)](https://github.com/nikolaylosev/ai-chat-exporter/releases/latest)
 [![License: MIT](https://img.shields.io/github/license/nikolaylosev/ai-chat-exporter)](LICENSE)
