@@ -413,6 +413,18 @@ STRINGS = {
     "failNetwork": ("network or server error", "ошибка сети или сервера"),
     "failFile": ("could not write the file ($1)", "не удалось записать файл ($1)"),
     "failOther": ("$1", "$1"),
+    "failPictureAccess": (
+        "allow images.openai.com in the options to save this picture",
+        "разрешите images.openai.com в настройках, чтобы сохранить эту картинку",
+    ),
+    "failPictureTooLarge": (
+        "the picture is larger than 10 MB",
+        "картинка больше 10 МБ",
+    ),
+    "failNotPicture": (
+        "images.openai.com did not return a picture",
+        "images.openai.com вернул не картинку",
+    ),
     "mdOtherBranches": ("Other branches", "Другие ветки"),
     "mdRecompressed": ("re-encoded by the service, full size", "пережато сервисом, полный размер"),
     "mdPreview": (

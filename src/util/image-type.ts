@@ -1,5 +1,6 @@
 import type { Attachment, Conversation } from '../model/conversation';
 import { FILE_CONCURRENCY, forEachLimit } from './pool';
+import type { PictureRefusal } from './picture-fetch';
 
 /**
  * Image formats told by their first bytes. Gemini keeps uploaded images
@@ -18,9 +19,25 @@ const SIGNATURES: { mime: string; ext: string; test: (b: Uint8Array) => boolean 
     ext: 'webp',
     test: (b) => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WEBP',
   },
+  // An ISO media file whose brand is AVIF: a still image (`avif`) or a sequence (`avis`).
+  {
+    mime: 'image/avif',
+    ext: 'avif',
+    test: (b) => ascii(b, 4, 8) === 'ftyp' && ['avif', 'avis'].includes(ascii(b, 8, 12)),
+  },
 ];
 
-const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp']);
+const IMAGE_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'gif',
+  'webp',
+  'avif',
+  'heic',
+  'heif',
+  'bmp',
+]);
 
 function ascii(bytes: Uint8Array, from: number, to: number): string {
   return String.fromCharCode(...bytes.subarray(from, to));
@@ -69,13 +86,26 @@ export function withImageExtension(name: string, mime: string): string {
 }
 
 /**
+ * What looking at the file at a URL found: its image type, or null when it is
+ * none of the known ones or could not be read; and, for a restricted source
+ * (sinks/types.ts), `refused` when it was read and is not to be kept.
+ */
+export interface SniffResult {
+  mime: string | null;
+  refused?: PictureRefusal;
+}
+
+/**
  * Renames re-encoded images (note `recompressed`) after the format they really
- * have, so the saved file opens as what it is. `sniff` returns the type of the
- * file at a URL, or null when it cannot tell; the name is then kept.
+ * have, so the saved file opens as what it is. `sniff` looks at the file
+ * behind a source; when it cannot tell, the name is kept. A restricted source
+ * whose answer was refused (too large, or not a picture at all) is not saved:
+ * it becomes unavailable, with `refusedReason` as the reason the note gives.
  */
 export async function fixRecompressedNames(
   conversation: Conversation,
-  sniff: (url: string) => Promise<string | null>,
+  sniff: (url: string, restricted: boolean) => Promise<SniffResult>,
+  refusedReason: (refusal: PictureRefusal) => string = (r) => r,
 ): Promise<void> {
   const attachments: Attachment[] = [
     ...conversation.messages,
@@ -83,7 +113,16 @@ export async function fixRecompressedNames(
   ].flatMap((m) => m.attachments);
   await forEachLimit(attachments, FILE_CONCURRENCY, async (a) => {
     if (a.note !== 'recompressed' || a.source?.kind !== 'url') return;
-    const mime = await sniff(a.source.url).catch(() => null);
+    const restricted = a.source.restricted === true;
+    const { mime, refused } = await sniff(a.source.url, restricted).catch((): SniffResult => ({
+      mime: null,
+    }));
+    if (restricted && refused) {
+      a.source = null;
+      a.note = 'unavailable';
+      a.unavailableReason = refusedReason(refused);
+      return;
+    }
     if (!mime) return;
     a.name = withImageExtension(a.name, mime);
     a.mime = mime;

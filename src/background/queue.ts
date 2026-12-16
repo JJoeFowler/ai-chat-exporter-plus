@@ -396,6 +396,7 @@ function readConversation(job: JobState, item: JobItem, tab: WorkerTab): Promise
       options: {
         artifactVersions: job.settings.artifactVersions,
         drawingColors: job.settings.drawingColors,
+        prepareVisualFiles: job.settings.saveAttachments,
       },
     }),
   );

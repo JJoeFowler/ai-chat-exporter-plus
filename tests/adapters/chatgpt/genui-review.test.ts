@@ -36,6 +36,7 @@ const pictures = (...urls: [string, string?][]): RawGenui => ({
               content_url,
               original_content_url: 'https://example.org/p.png',
               title: title ?? null,
+              refs: [],
             })),
           },
         },
@@ -111,6 +112,20 @@ describe('genui expressions after review', () => {
     expect(() => evalExpr('Array.from({length: 100}).length', {}, small)).toThrow(ExprError);
     expect(() => evalExpr('Array.from({length: 1e9}).length')).toThrow(ExprError);
     expect(evalExpr('Array.from({length: 10}, (_, i) => i * i)[9]', {}, drawingBudget())).toBe(81);
+  });
+
+  // Shared arrays nested inside each other stand for far more than they cost
+  // to build: ten copies of `a`, ten times over, six deep. Charging only what a
+  // native call returned let JSON.stringify or flat do all that work first.
+  it('charges an array for everything it stands for, so walking nested shared arrays stays within the budget', () => {
+    // Arrange: the nesting from the review, under a 1,000-item budget.
+    const nest = '(f => f(f(f(f(f(f([1])))))))(a => [a,a,a,a,a,a,a,a,a,a])';
+    const small = (): Budget => ({ steps: 1_000_000, size: 1000, depth: 0 });
+
+    // Act and Assert: refused while the arrays are being built, before stringify or flat runs.
+    expect(() => evalExpr(`JSON.stringify(${nest})`, {}, small())).toThrow(ExprError);
+    expect(() => evalExpr(`${nest}.flat(Infinity).length`, {}, small())).toThrow(ExprError);
+    expect(evalExpr('JSON.stringify([[1, 2], [3]])', {}, small())).toBe('[[1,2],[3]]');
   });
 
   // `typeof x` of an unknown name is "undefined" in JavaScript, not an error.
@@ -392,6 +407,22 @@ describe('ChatgptAdapter search pictures after review', () => {
     });
   });
 
+  // images.openai.com may serve AVIF; it is a picture, not an unknown answer.
+  it('saves an AVIF picture as .avif', async () => {
+    // Arrange: the start of an AVIF file (an ISO media box whose brand is avif).
+    const avif = new Uint8Array([0, 0, 0, 28, 102, 116, 121, 112, 97, 118, 105, 102]);
+    const gpt = adapterWith(() => Promise.resolve(new Response(avif)));
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: an .avif file with the AVIF type.
+    expect(c.messages[3]?.attachments[0]).toMatchObject({
+      name: 'web-image-01.avif',
+      mime: 'image/avif',
+    });
+  });
+
   // An error page served with a success status must not be saved as a picture.
   it('marks an answer that is not a picture unavailable', async () => {
     // Arrange: an HTML page in place of the picture.
@@ -408,7 +439,9 @@ describe('ChatgptAdapter search pictures after review', () => {
   });
 
   // A huge picture is not buffered on the page; it goes as its link.
-  it('leaves a picture bigger than the limit as its link', async () => {
+  // A picture past the limit is not saved anywhere: the sink reads by the
+  // same rules and would refuse it too, so it is unavailable with its reason.
+  it('marks a picture bigger than the limit unavailable', async () => {
     // Arrange: a reply that declares 50 MB.
     const gpt = adapterWith(() =>
       Promise.resolve(
@@ -419,10 +452,11 @@ describe('ChatgptAdapter search pictures after review', () => {
     // Act: read the conversation.
     const c = await gpt.getConversation(GENUI);
 
-    // Assert: the link, marked so its name is fixed from the bytes later.
+    // Assert: no source, and the reason the note gives.
     expect(c.messages[3]?.attachments[0]).toMatchObject({
-      source: { kind: 'url', url: PICTURE },
-      note: 'recompressed',
+      source: null,
+      note: 'unavailable',
+      unavailableReason: 'The picture is larger than 10 MB',
     });
   });
 });

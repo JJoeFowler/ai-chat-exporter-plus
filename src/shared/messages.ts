@@ -9,6 +9,7 @@ import type { SweepState } from '../adapters/gemini/search';
 import { errorCode, isUserOutcome, type ErrorCode } from './errors';
 import { errorMessage, log } from './logger';
 import type { TransferableSource } from '../sinks/source';
+import type { SniffResult } from '../util/image-type';
 import type { Platform } from './platform';
 
 /** A file of a chat that was not saved, and why. */
@@ -245,7 +246,11 @@ interface Contract {
     'zip:discard': { request: { id: string }; response: null };
     /** The image type of the file at a URL, from its first bytes; null if unknown or unreadable. */
     /** With `keep`, the file is downloaded whole and kept for the folder or ZIP write. */
-    'file:sniff': { request: { url: string; keep: boolean }; response: { mime: string | null } };
+    /** With `restricted`, it is read as a restricted picture, and `refused` says why its answer is not kept. */
+    'file:sniff': {
+      request: { url: string; keep: boolean; restricted?: boolean };
+      response: SniffResult;
+    };
   };
   /** Extension pages: the export page follows a long chat list while it loads. */
   ui: {

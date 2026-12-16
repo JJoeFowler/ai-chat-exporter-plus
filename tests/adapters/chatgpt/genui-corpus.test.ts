@@ -54,7 +54,13 @@ describe('genui stress corpus', () => {
       expect(visuals).toEqual([
         {
           key: 'm:1',
-          visual: { kind: 'drawing', svg: markup, sourceOnly: true, alt: 'Diagram 1' },
+          visual: {
+            kind: 'drawing',
+            svg: markup,
+            source: markup,
+            sourceOnly: true,
+            alt: 'Diagram 1',
+          },
         },
       ]);
       expect(text).toMatch(/Before\.[\s\S]*!\[Diagram 1\]\(cc-attachment:m:1\)[\s\S]*After\./);

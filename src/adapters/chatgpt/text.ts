@@ -112,54 +112,90 @@ export interface CodeFence {
   end: number;
   /** The language word after the opening fence (`svg` in ```` ```svg ````), lower case, or empty. */
   language: string;
-  /** The text between the fence lines. */
+  /** The text between the fence lines, without the `>` of a block quote. */
   body: string;
+  /**
+   * Whether the block was closed: by its closing fence, or by the end of the
+   * block quote it was in. A reply cut off mid-block leaves it open.
+   */
+  closed: boolean;
+  /**
+   * Whether the block stands at the top level of the reply: its fence at the
+   * start of a line, not in a block quote, a list item or a layout block
+   * (`<row>`, `<box>`). Only such a block is one the page shows drawn.
+   */
+  topLevel: boolean;
 }
 
+/** The `>` markers of a block quote at the start of a line, with the spaces around them. */
+const QUOTE_PREFIX = /^(?:[ \t]*>[ \t]?)+/;
+
 /**
- * The top-level fenced code blocks of `markdown`, in order. As in CommonMark, a
- * block ends only at a line of the same character at least as long as the one
- * that opened it, so a ```` ``` ```` inside a ```` ```` ```` block is content, not
- * a new block, and a block left open runs to the end of the text.
+ * The fenced code blocks of `markdown`, in order, at the top level and in
+ * block quotes and list items. As in CommonMark, a block ends only at a line
+ * of the same character at least as long as the one that opened it, so a
+ * ```` ``` ```` inside a ```` ```` ```` block is content, not a new block; a
+ * block in a quote also ends where the quote does; and a block left open runs
+ * to the end of the text.
  */
 export function codeFences(markdown: string): CodeFence[] {
   const fences: CodeFence[] = [];
-  let open: { marker: string; start: number; language: string; bodyStart: number } | null = null;
+  let open: {
+    marker: string;
+    start: number;
+    language: string;
+    lines: string[];
+    quoted: boolean;
+    topLevel: boolean;
+  } | null = null;
+  let layout = 0;
   let at = 0;
+  const finish = (end: number, closed: boolean) => {
+    if (!open) return;
+    fences.push({
+      start: open.start,
+      end: Math.min(end, markdown.length),
+      language: open.language,
+      body: open.lines.join('\n'),
+      closed,
+      topLevel: open.topLevel,
+    });
+    open = null;
+  };
   for (const line of markdown.split('\n')) {
     const next = at + line.length + 1;
+    const quote = QUOTE_PREFIX.exec(line)?.[0] ?? '';
+    const inner = line.slice(quote.length);
     if (open) {
-      if (closesFence(line, open.marker)) {
-        fences.push({
-          start: open.start,
-          end: Math.min(next, markdown.length),
-          language: open.language,
-          body: markdown.slice(open.bodyStart, at).replace(/\n$/, ''),
-        });
-        open = null;
+      if (open.quoted && !quote) finish(at, true);
+      else {
+        if (closesFence(open.quoted ? inner : line, open.marker)) finish(next, true);
+        else open.lines.push(open.quoted ? inner : line);
+        at = next;
+        continue;
       }
+    }
+    const fence = FENCE_OPEN.exec(inner);
+    if (fence?.[1] && !(fence[1][0] === '`' && fence[2]?.includes('`'))) {
+      const language = (fence[2] ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+      open = {
+        marker: fence[1],
+        start: at,
+        language,
+        lines: [],
+        quoted: Boolean(quote),
+        topLevel: !quote && layout === 0 && line.startsWith(fence[1]),
+      };
     } else {
-      const fence = FENCE_OPEN.exec(line);
-      if (fence?.[1] && !(fence[1][0] === '`' && fence[2]?.includes('`'))) {
-        const language = (fence[2] ?? '').trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-        open = {
-          marker: fence[1],
-          start: at,
-          language,
-          bodyStart: Math.min(next, markdown.length),
-        };
+      for (const tag of line.match(LAYOUT_TAG) ?? []) {
+        if (tag.startsWith('</')) {
+          if (LAYOUT_BLOCK.test(tag.replace('</', '<'))) layout = Math.max(0, layout - 1);
+        } else if (LAYOUT_BLOCK.test(tag) && !tag.endsWith('/>')) layout++;
       }
     }
     at = next;
   }
-  if (open) {
-    fences.push({
-      start: open.start,
-      end: markdown.length,
-      language: open.language,
-      body: markdown.slice(open.bodyStart),
-    });
-  }
+  finish(markdown.length, false);
   return fences;
 }
 
