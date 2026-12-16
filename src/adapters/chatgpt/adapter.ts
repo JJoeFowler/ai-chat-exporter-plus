@@ -21,6 +21,7 @@ import {
   sessionSchema,
   type RawConversationItem,
 } from './schema';
+import { svgToPngDataUrl } from './genui/raster';
 import { Pacer } from './pacer';
 import { CHATGPT_ORIGIN, chatgptConversationId, chatgptProjectId } from './urls';
 
@@ -289,6 +290,15 @@ export class ChatgptAdapter implements PlatformAdapter {
     for (const attachment of attachments) {
       const ref = files.get(attachment.id);
       if (!ref) continue;
+      // Generative-UI visuals are not ChatGPT files: a drawing is made here, a picture read here.
+      if (ref.kind === 'drawing') {
+        await drawingSource(attachment, ref.svg);
+        continue;
+      }
+      if (ref.kind === 'picture') {
+        attachment.source = { kind: 'url', url: await this.pictureUrl(ref.url) };
+        continue;
+      }
       const url = await this.downloadUrl(id, ref);
       const text = extracted.get(attachment.id);
       if (url) attachment.source = { kind: 'url', url };
@@ -411,10 +421,34 @@ export class ChatgptAdapter implements PlatformAdapter {
   }
 
   /**
+   * A search picture as a `data:` URL read here, on the chat page, so that no
+   * sink needs access to images.openai.com; the picture's own URL when the page
+   * may not read it (images.openai.com does not allow it, or it fails). That URL
+   * still saves into Downloads, and into a ZIP or a folder once the user has
+   * allowed images.openai.com on the options page.
+   */
+  private async pictureUrl(url: string): Promise<string> {
+    try {
+      const response = await this.fetchFn(url, { credentials: 'omit' });
+      if (!response.ok) return url;
+      return await blobToDataUrl(await response.blob());
+    } catch (error) {
+      log.info(
+        'ChatGPT picture not read on the page',
+        error instanceof Error ? error.message : error,
+      );
+      return url;
+    }
+  }
+
+  /**
    * A signed link to a file, or null when ChatGPT no longer has it. The link
    * works without the token, so the browser can download it like any other.
    */
   private async downloadUrl(conversationId: string | null, ref: FileRef): Promise<string | null> {
+    // A drawing is made here, not downloaded; a picture's link does not expire.
+    if (ref.kind === 'drawing') return null;
+    if (ref.kind === 'picture') return ref.url;
     if (ref.kind !== 'file' && !conversationId) return null;
     const path =
       ref.kind === 'file'
@@ -502,4 +536,33 @@ export class ChatgptAdapter implements PlatformAdapter {
   private chatUrl(id: string): string {
     return `${this.origin}/c/${id}`;
   }
+}
+
+/**
+ * A generative-UI drawing as a PNG drawn by the page's own renderer; as the SVG
+ * itself when it will not draw (a strict page policy, a malformed drawing).
+ */
+async function drawingSource(attachment: Attachment, svg: string): Promise<void> {
+  try {
+    attachment.source = { kind: 'url', url: await svgToPngDataUrl(svg) };
+  } catch (error) {
+    log.info('ChatGPT drawing kept as SVG', error instanceof Error ? error.message : error);
+    attachment.name = attachment.name.replace(/\.png$/, '.svg');
+    attachment.mime = 'image/svg+xml';
+    attachment.source = { kind: 'text', text: svg, mime: 'image/svg+xml' };
+  }
+}
+
+/**
+ * A blob as a `data:` URL, without FileReader, which a worker or Node lacks.
+ * The bytes go through btoa in slices, since one call with every byte as an
+ * argument overflows the call stack for a large picture.
+ */
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return `data:${blob.type || 'application/octet-stream'};base64,${btoa(binary)}`;
 }

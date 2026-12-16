@@ -306,3 +306,77 @@ describe('a chat read only partly', () => {
     expect(renderMarkdown(conversation, base)).not.toContain('oldest messages');
   });
 });
+
+describe('renderMarkdown: inline attachments', () => {
+  const withDrawing = (
+    attachments: Conversation['messages'][number]['attachments'],
+  ): Conversation => ({
+    ...conversation,
+    messages: [
+      {
+        id: 'd1',
+        role: 'assistant',
+        createdAt: '2026-10-13T07:42:00Z',
+        blocks: [
+          {
+            type: 'text',
+            markdown: 'Look:\n\n![Two \\[equal\\] parts](cc-attachment:d1:visual:1)\n\nDone.',
+          },
+        ],
+        attachments,
+      },
+    ],
+  });
+  const drawing = {
+    id: 'd1:visual:1',
+    name: 'diagram-01.png',
+    origin: 'image' as const,
+    source: null,
+    inline: true as const,
+  };
+
+  // A diagram belongs where the reply discussed it; listing it a second time
+  // after the message would only repeat it.
+  it('links a saved inline attachment where it was in the text and leaves it out of the file list', () => {
+    // Arrange: the drawing was saved under a path with a space in it.
+    const paths = new Map([['d1:visual:1', 'files/diagram 01.png']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([drawing]), { ...base, attachmentPaths: paths });
+
+    // Assert: an encoded relative link in place, with the escaped alt text kept, and no list entry.
+    expect(md).toContain('Look:\n\n![Two \\[equal\\] parts](files/diagram%2001.png)\n\nDone.');
+    expect(md).not.toContain('- ![');
+  });
+
+  // A file that failed must not leave a dead cc-attachment: link in the note;
+  // its description stays readable and the list says what went wrong.
+  it('leaves the description of an unsaved inline attachment in italics and lists the failure', () => {
+    // Arrange: the download of the drawing failed.
+    const errors = new Map([['d1:visual:1', 'HTTP 403']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([drawing]), { ...base, attachmentErrors: errors });
+
+    // Assert: plain italic text in place, no internal link, and the file named in the list.
+    expect(md).toContain('*[Two [equal] parts]*');
+    expect(md).not.toContain('cc-attachment:');
+    expect(md).toContain('diagram-01.png');
+  });
+
+  // Obsidian shows an image in the note only with its own embed syntax.
+  it('embeds a saved inline attachment with ![[path]] in an Obsidian vault with wikilinks', () => {
+    // Arrange: a vault that uses wikilinks.
+    const options = {
+      ...base,
+      obsidian: { wiki: true, keepLine: '%% keep %%' },
+      attachmentPaths: new Map([['d1:visual:1', 'files/diagram-01.png']]),
+    };
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([drawing]), options);
+
+    // Assert: the vault's embed in place of the link.
+    expect(md).toContain('![[files/diagram-01.png]]');
+  });
+});

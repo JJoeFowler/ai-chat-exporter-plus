@@ -778,6 +778,23 @@ STRINGS = {
     "optionsClaudeBranches": ("Branches (Claude, Grok, ChatGPT, DeepSeek, Qwen)", "Ветки (Claude, Grok, ChatGPT, DeepSeek, Qwen)"),
     "optionsClaudeBranchesActive": ("Only the branch you see", "Только видимая ветка"),
     "optionsClaudeBranchesAll": ("All branches", "Все ветки"),
+    "optionsChatgptPictures": (
+        "Pictures from ChatGPT image searches",
+        "Картинки из поиска изображений ChatGPT",
+    ),
+    "optionsChatgptPicturesHint": (
+        "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself; allowing access here also saves them into a ZIP or a folder you chose when it cannot. Without it they still go into Downloads.",
+        "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама; если разрешить доступ здесь, они сохранятся в ZIP или выбранную папку и тогда, когда она не может. Без этого они всё равно сохраняются в «Загрузки».",
+    ),
+    "optionsChatgptPicturesAllow": ("Allow images.openai.com", "Разрешить images.openai.com"),
+    "optionsChatgptPicturesAllowed": (
+        "Allowed: pictures from ChatGPT image searches are saved everywhere.",
+        "Разрешено: картинки из поиска изображений ChatGPT сохраняются всегда.",
+    ),
+    "optionsChatgptPicturesRefused": (
+        "Chrome gave no access to images.openai.com.",
+        "Chrome не дал доступ к images.openai.com.",
+    ),
     "optionsSectionShortcut": ("Keyboard shortcut", "Горячая клавиша"),
     "optionsShortcutCurrent": ("Save the current chat: $1", "Сохранить текущий чат: $1"),
     "optionsShortcutChange": ("Change in Chrome settings", "Изменить в настройках Chrome"),
