@@ -57,6 +57,8 @@ export interface Settings {
   toolCallDetail: 'compact' | 'full';
   claudeBranches: 'active' | 'all';
   artifactVersions: 'latest' | 'all';
+  /** ChatGPT drawings: drawn in the chat's own colours, or always light or dark. */
+  drawingColors: 'chat' | 'light' | 'dark';
   onFolderExists: 'copy' | 'overwrite';
   skipUnchanged: boolean;
   delayBetweenChatsMs: number;
@@ -83,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toolCallDetail: 'compact',
   claudeBranches: 'active',
   artifactVersions: 'latest',
+  drawingColors: 'chat',
   onFolderExists: 'copy',
   skipUnchanged: false,
   delayBetweenChatsMs: 800,
@@ -99,6 +102,7 @@ const ALLOWED_VALUES: Partial<Record<keyof Settings, readonly unknown[]>> = {
   toolCallDetail: ['compact', 'full'],
   claudeBranches: ['active', 'all'],
   artifactVersions: ['latest', 'all'],
+  drawingColors: ['chat', 'light', 'dark'],
   onFolderExists: ['copy', 'overwrite'],
   writeReport: ['never', 'on-errors', 'always'],
 };

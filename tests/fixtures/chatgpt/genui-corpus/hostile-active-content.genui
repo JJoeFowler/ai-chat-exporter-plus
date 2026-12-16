@@ -1,0 +1,1 @@
+<svg viewBox="0 0 120 40" onload="alert(1)"><script>alert(2)</script><a href="javascript:alert(3)"><text x="10" y="25">Not run in a picture</text></a><image href="https://example.com/tracker.png" width="1" height="1"/></svg>

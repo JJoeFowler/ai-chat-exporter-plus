@@ -1,0 +1,51 @@
+<svg viewBox="0 0 640 560" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="640" height="560" rx="12" fill="#f8fafc"/>
+  <defs>
+    <marker id="retry-arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#475569"/></marker>
+    <marker id="retry-loop" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#7c3aed"/></marker>
+  </defs>
+  <g stroke="#475569" strokeWidth="1.8" fill="none" markerEnd="url(#retry-arr)">
+    <path d="M300 51 V76"/>
+    <path d="M300 132 V157"/>
+    <path d="M300 211 V238"/>
+    <path d="M405 280 H490"/>
+    <path d="M300 322 V344"/>
+    <path d="M405 386 H490"/>
+    <path d="M300 428 V448"/>
+    <path d="M300 492 V510"/>
+  </g>
+  <rect x="237" y="12" width="126" height="39" rx="20" fill="#e0f2fe" stroke="#0284c7" strokeWidth="1.8"/>
+  <text x="300" y="36" fill="#075985" fontSize="14" fontWeight="bold" textAnchor="middle">START</text>
+  {#each [{y:76,h:56,a:"Initialize",b:"attempt = 1; delay = 1 s"},{y:157,h:54,a:"Execute operation",b:"Send request / call service"},{y:448,h:44,a:"Wait for delay",b:"Optional: add random jitter"},{y:510,h:38,a:"attempt += 1; delay *= 2",b:""}] as p}
+    <rect x="190" y={p.y} width="220" height={p.h} rx="7" fill="#dbeafe" stroke="#2563eb" strokeWidth="1.6"/>
+    <text x="300" y={p.y+(p.b?19:24)} fontSize="13" fontWeight="bold" textAnchor="middle" fill="#1e3a8a">{p.a}</text>
+    {#if p.b}
+      <text x="300" y={p.y+36} fontSize="11" textAnchor="middle" fill="#1e40af">{p.b}</text>
+    {/if}
+  {/each}
+  <path d="M300 238 L405 280 L300 322 L195 280 Z" fill="#fef3c7" stroke="#d97706" strokeWidth="1.8"/>
+  <text x="300" y="277" textAnchor="middle" fill="#92400e" fontSize="13" fontWeight="bold">Operation</text>
+  <text x="300" y="293" textAnchor="middle" fill="#92400e" fontSize="13" fontWeight="bold">successful?</text>
+  <path d="M300 344 L405 386 L300 428 L195 386 Z" fill="#fef3c7" stroke="#d97706" strokeWidth="1.8"/>
+  <text x="300" y="382" textAnchor="middle" fill="#92400e" fontSize="12" fontWeight="bold">attempt ≥ 5 or</text>
+  <text x="300" y="398" textAnchor="middle" fill="#92400e" fontSize="12" fontWeight="bold">non-retryable error?</text>
+  <g fontSize="12" fontWeight="bold">
+    <text x="442" y="271" fill="#15803d">Yes</text>
+    <text x="311" y="337" fill="#b45309">No</text>
+    <text x="442" y="377" fill="#b91c1c">Yes</text>
+    <text x="311" y="443" fill="#b45309">No</text>
+  </g>
+  {#each [{y:258,fill:"#dcfce7",stroke:"#16a34a",label:"SUCCESS"},{y:364,fill:"#fee2e2",stroke:"#dc2626",label:"FAILURE"}] as exit}
+    <rect x="490" y={exit.y} width="125" height="44" rx="22" fill={exit.fill} stroke={exit.stroke} strokeWidth="1.8"/>
+    <text x="552.5" y={exit.y+27} fill={exit.stroke} fontSize="13" fontWeight="bold" textAnchor="middle">{exit.label}</text>
+  {/each}
+  <path d="M190 529 H135 Q115 529 115 509 V204 Q115 184 135 184 H187" fill="none" stroke="#7c3aed" strokeWidth="2.5" markerEnd="url(#retry-loop)"/>
+  <text x="99" y="340" fontWeight="bold" fontSize="13" fill="#7c3aed" textAnchor="middle" transform="rotate(-90 99 340)">RETRY LOOP</text>
+  <rect x="442" y="449" width="170" height="97" rx="7" fill="#f3e8ff" stroke="#c4b5fd"/>
+  <text x="527" y="465" textAnchor="middle" fontSize="11" fontWeight="bold" fill="#6d28d9">BACKOFF SCHEDULE</text>
+  {#each [1,2,4,8] as seconds,i}
+    <text x="451" y={482+i*17} fontSize="10" fill="#581c87">#{i+1}</text>
+    <rect x="477" y={472+i*17} width={seconds*11} height="10" rx="2" fill="#8b5cf6"/>
+    <text x={484+seconds*11} y={481+i*17} fontSize="10" fill="#581c87">{seconds}s</text>
+  {/each}
+</svg>

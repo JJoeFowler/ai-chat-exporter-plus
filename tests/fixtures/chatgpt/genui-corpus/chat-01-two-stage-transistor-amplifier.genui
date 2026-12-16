@@ -1,0 +1,77 @@
+<svg viewBox="0 0 720 390" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="720" height="390" rx="12" fill="#f8fafc"/>
+  <defs>
+    <marker id="amp-arrow" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7 Z" fill="#2563eb"/></marker>
+  </defs>
+  <rect x="113" y="33" width="225" height="291" rx="10" fill="#dbeafe" fillOpacity=".45" stroke="#93c5fd" strokeDasharray="5 4"/>
+  <rect x="354" y="33" width="225" height="291" rx="10" fill="#dcfce7" fillOpacity=".5" stroke="#86efac" strokeDasharray="5 4"/>
+  <g fontSize="12" fontWeight="bold" textAnchor="middle">
+    <text x="225" y="24" fill="#1d4ed8">STAGE 1 — VOLTAGE GAIN</text>
+    <text x="466" y="24" fill="#15803d">STAGE 2 — VOLTAGE GAIN</text>
+  </g>
+  <g stroke="#b45309" strokeWidth="2.5" fill="none">
+    <path d="M125 47 H610"/>
+    {#each [145,270,386,511] as x}
+      <path d={`M${x} 47 V69`}/>
+      <circle cx={x} cy="47" r="3.5" fill="#b45309"/>
+    {/each}
+  </g>
+  <text x="615" y="51" fontSize="13" fontWeight="bold" fill="#b45309">+12 V</text>
+  <g stroke="#334155" strokeWidth="2" fill="none" strokeLinejoin="round">
+    {#each [145,270,386,511] as x}
+      <path d={`M${x} 69 l-6 5 12 8 -12 8 12 8 -12 8 6 5 V124`}/>
+    {/each}
+    {#each [145,386] as x}
+      <path d={`M${x} 124 V170 H${x+65} M${x} 170 V215 l-6 5 12 8 -12 8 12 8 -12 8 6 5 V305`}/>
+      <circle cx={x} cy="170" r="3.5" fill="#334155"/>
+    {/each}
+    {#each [270,511] as x}
+      <path d={`M${x} 124 V135 L${x-45} 157 M${x-45} 183 L${x} 205 V215 l-6 5 12 8 -12 8 12 8 -12 8 6 5 V305`}/>
+      <path d={`M${x-45} 145 V195 M${x-60} 170 H${x-45}`}/>
+      <circle cx={x-32} cy="170" r="33" stroke="#64748b"/>
+      <path d={`M${x-12} 193 l-3 -11 -8 8 Z`} fill="#334155" transform={`rotate(180 ${x-17} 188)`}/>
+      <circle cx={x} cy="124" r="3.5" fill="#334155"/>
+    {/each}
+    <path d="M125 305 H657 M391 305 V319 M377 319 H405 M382 325 H400 M387 331 H395"/>
+  </g>
+  <g fill="#334155" fontSize="12">
+    {#each [0,1] as stage}
+      <text x={158+241*stage} y="84" fontWeight="bold">R{stage*4+1}</text>
+      <text x={158+241*stage} y="99">47 kΩ</text>
+      <text x={283+241*stage} y="84" fontWeight="bold">R{stage*4+3}</text>
+      <text x={283+241*stage} y="99">4.7 kΩ</text>
+      <text x={158+241*stage} y="233" fontWeight="bold">R{stage*4+2}</text>
+      <text x={158+241*stage} y="248">10 kΩ</text>
+      <text x={283+241*stage} y="233" fontWeight="bold">R{stage*4+4}</text>
+      <text x={283+241*stage} y="248">1 kΩ</text>
+      <text x={207+241*stage} y="278" fontWeight="bold">Q{stage+1} · 2N3904</text>
+      <text x={211+241*stage} y="293" fontSize="11">NPN transistor</text>
+      <text x={198+241*stage} y="164" fontSize="10">B</text>
+      <text x={256+241*stage} y="140" fontSize="10">C</text>
+      <text x={256+241*stage} y="211" fontSize="10">E</text>
+    {/each}
+  </g>
+  <g stroke="#2563eb" strokeWidth="2.5" fill="none">
+    <path d="M22 170 H72 M80 170 H145 M72 156 V184 M80 156 V184"/>
+    <path d="M270 124 H326 M334 124 H350 V170 H386 M326 110 V138 M334 110 V138"/>
+    <path d="M511 124 H590 M598 124 H657 M590 110 V138 M598 110 V138"/>
+    <path d="M640 124 V170" markerEnd="url(#amp-arrow)"/>
+  </g>
+  <g fontSize="12" fill="#1d4ed8" textAnchor="middle">
+    <text x="42" y="150" fontWeight="bold">Vᵢₙ</text>
+    <text x="76" y="201">C1</text>
+    <text x="76" y="216">1 µF</text>
+    <text x="330" y="91">C2</text>
+    <text x="330" y="105">10 µF</text>
+    <text x="594" y="91">C3</text>
+    <text x="594" y="105">10 µF</text>
+    <text x="666" y="113" fontWeight="bold">Vₒᵤₜ</text>
+  </g>
+  <g stroke="#334155" strokeWidth="2" fill="none"><path d="M657 124 V207 l-6 5 12 8 -12 8 12 8 -12 8 6 5 V305"/></g>
+  <text x="642" y="267" fill="#334155" fontSize="12" textAnchor="end">RL = 10 kΩ</text>
+  <text x="408" y="332" fill="#334155" fontSize="11">0 V / GND</text>
+  {#each [{x:65,c:"#2563eb",s:"AC signal path"},{x:251,c:"#b45309",s:"DC supply rail"},{x:437,c:"#334155",s:"Bias and ground connections"}] as item}
+    <line x1={item.x} y1="360" x2={item.x+25} y2="360" stroke={item.c} strokeWidth="3"/>
+    <text x={item.x+32} y="364" fontSize="11" fill="#334155">{item.s}</text>
+  {/each}
+</svg>

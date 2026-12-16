@@ -1880,6 +1880,18 @@
   "optionsClaudeBranchesAll": {
     "message": "All branches"
   },
+  "optionsDrawingColors": {
+    "message": "Colours of ChatGPT drawings"
+  },
+  "optionsDrawingColorsChat": {
+    "message": "As in the chat"
+  },
+  "optionsDrawingColorsLight": {
+    "message": "Light"
+  },
+  "optionsDrawingColorsDark": {
+    "message": "Dark"
+  },
   "optionsSectionShortcut": {
     "message": "Keyboard shortcut"
   },

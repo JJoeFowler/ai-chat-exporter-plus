@@ -1880,6 +1880,18 @@
   "optionsClaudeBranchesAll": {
     "message": "Все ветки"
   },
+  "optionsDrawingColors": {
+    "message": "Цвета рисунков ChatGPT"
+  },
+  "optionsDrawingColorsChat": {
+    "message": "Как в чате"
+  },
+  "optionsDrawingColorsLight": {
+    "message": "Светлые"
+  },
+  "optionsDrawingColorsDark": {
+    "message": "Тёмные"
+  },
   "optionsSectionShortcut": {
     "message": "Горячая клавиша"
   },

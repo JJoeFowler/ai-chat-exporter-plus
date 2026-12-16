@@ -1,0 +1,40 @@
+<svg viewBox="0 0 620 430" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="620" height="430" rx="12" fill="#f8fafc"/>
+  <circle cx="245" cy="204" r="183" fill="#334155"/>
+  <circle cx="245" cy="204" r="174" fill="#e2e8f0"/>
+  <circle cx="245" cy="204" r="166" fill="#ffffff" stroke="#94a3b8" strokeWidth="1.5"/>
+  {#each Array.from({length:60},(_,i)=>i) as tick}
+    <line x1="245" y1="45" x2="245" y2={tick%5===0?63:53} transform={`rotate(${tick*6} 245 204)`} stroke={tick%5===0?"#0f172a":"#64748b"} strokeWidth={tick%5===0?3.5:1.4} strokeLinecap="round"/>
+  {/each}
+  {#each Array.from({length:12},(_,i)=>i+1) as hour}
+    <text x={245+128*Math.sin(hour*Math.PI/6)} y={211-128*Math.cos(hour*Math.PI/6)} fontSize="22" fontWeight="bold" textAnchor="middle" fill="#0f172a">{hour}</text>
+  {/each}
+  <text x="245" y="130" textAnchor="middle" fontSize="11" letterSpacing="2" fill="#64748b">PRECISION</text>
+  <path d="M245 219 V116" stroke="#1e293b" strokeWidth="9" strokeLinecap="round" transform="rotate(305 245 204)"/>
+  <path d="M245 220 V79" stroke="#2563eb" strokeWidth="6" strokeLinecap="round" transform="rotate(60 245 204)"/>
+  <path d="M245 232 V57" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round"/>
+  <circle cx="245" cy="204" r="10" fill="#334155"/>
+  <circle cx="245" cy="204" r="4.5" fill="#dc2626"/>
+  <rect x="180" y="267" width="130" height="38" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="245" y="291" textAnchor="middle" fontSize="20" fontFamily="monospace" fill="#1e293b">10:10:00</text>
+  <g strokeWidth="1.5" fill="none">
+    <path d="M173 153 L95 25 H43" stroke="#334155"/>
+    <path d="M338 150 L452 80 H487" stroke="#2563eb"/>
+    <path d="M245 90 L421 26 H487" stroke="#dc2626"/>
+  </g>
+  <text x="38" y="19" fontSize="11" fill="#334155" fontWeight="bold">Hour hand</text>
+  <text x="490" y="30" fontSize="12" fill="#dc2626" fontWeight="bold">Second hand</text>
+  <text x="490" y="84" fontSize="12" fill="#2563eb" fontWeight="bold">Minute hand</text>
+  <rect x="437" y="137" width="168" height="191" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="521" y="159" textAnchor="middle" fontSize="13" fill="#334155" fontWeight="bold">HAND ANGLES</text>
+  {#each [{c:"#334155",name:"Hour",angle:"305°"},{c:"#2563eb",name:"Minute",angle:"60°"},{c:"#dc2626",name:"Second",angle:"0°"}] as hand,i}
+    <line x1="451" y1={181+i*32} x2="473" y2={181+i*32} stroke={hand.c} strokeWidth="4" strokeLinecap="round"/>
+    <text x="482" y={185+i*32} fontSize="12" fill={hand.c}>{hand.name}</text>
+    <text x="592" y={185+i*32} textAnchor="end" fontSize="12" fontWeight="bold" fill={hand.c}>{hand.angle}</text>
+  {/each}
+  <line x1="450" y1="264" x2="592" y2="264" stroke="#e2e8f0"/>
+  <text x="451" y="283" fontSize="11" fill="#475569">60 minute ticks</text>
+  <text x="451" y="300" fontSize="11" fill="#475569">12 major hour ticks</text>
+  <text x="451" y="317" fontSize="11" fill="#475569">Angles clockwise from 12</text>
+  <text x="245" y="412" fontSize="12" textAnchor="middle" fill="#475569">One revolution = 360°</text>
+</svg>

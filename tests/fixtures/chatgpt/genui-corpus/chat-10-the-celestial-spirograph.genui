@@ -1,0 +1,62 @@
+<svg viewBox="0 0 700 720" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="celestial-bg">
+      <stop offset="0%" stopColor="#172554"/>
+      <stop offset="65%" stopColor="#0f172a"/>
+      <stop offset="100%" stopColor="#030712"/>
+    </radialGradient>
+    <linearGradient id="celestial-spectrum" x1="0%" y1="0%" x2="100%" y2="100%">
+      {#each ["#22d3ee","#818cf8","#c084fc","#f472b6","#fbbf24","#34d399","#22d3ee"] as c,i}
+        <stop offset={`${i*100/6}%`} stopColor={c}/>
+      {/each}
+    </linearGradient>
+    <radialGradient id="celestial-jewel">
+      <stop offset="0%" stopColor="#ffffff"/>
+      <stop offset="35%" stopColor="#67e8f9"/>
+      <stop offset="100%" stopColor="#4338ca"/>
+    </radialGradient>
+  </defs>
+  <rect width="700" height="720" rx="14" fill="url(#celestial-bg)"/>
+  <text x="350" y="33" fontSize="20" textAnchor="middle" fill="#e0f2fe" letterSpacing="5">CELESTIAL HARMONICS</text>
+  <text x="350" y="54" fontSize="11" textAnchor="middle" fill="#94a3b8" letterSpacing="2">TWELVE INTERWOVEN HYPOTROCHOIDS</text>
+  <g transform="translate(350 350)">
+    {#each [65,105,145,185,225,245,260,280] as r,i}
+      <circle cx="0" cy="0" r={r} fill="none" stroke={i%2===0?"#334155":"#475569"} strokeWidth=".8" strokeDasharray={i%2===0?"2 5":"none"}/>
+    {/each}
+    {#each Array.from({length:72},(_,i)=>i) as tick}
+      <g transform={`rotate(${tick*5})`}>
+        <line x1="0" y1="-280" x2="0" y2={tick%6===0?-262:tick%3===0?-269:-275} stroke={tick%6===0?"#fbbf24":"#64748b"} strokeWidth={tick%6===0?2:1}/>
+        {#if tick%6===0}
+          <circle cx="0" cy="-253" r="4" fill="url(#celestial-jewel)"/>
+          <line x1="0" y1="-245" x2="0" y2="-68" stroke="#475569" strokeOpacity=".35" strokeDasharray="4 9"/>
+        {/if}
+      </g>
+    {/each}
+    {#each Array.from({length:12},(_,i)=>i) as layer}
+      <path d={Array.from({length:721},(_,j)=>`${j===0?"M":"L"}${((168-63)*Math.cos(j*Math.PI/120)+(72+layer*9)*Math.cos((168-63)/63*j*Math.PI/120)).toFixed(3)} ${((168-63)*Math.sin(j*Math.PI/120)-(72+layer*9)*Math.sin((168-63)/63*j*Math.PI/120)).toFixed(3)}`).join(" ")+" Z"} transform={`rotate(${layer*7.5})`} stroke={`hsl(${175+layer*19},90%,65%)`} strokeWidth={layer%3===0?1.65:.8} strokeOpacity={layer%3===0?.88:.54} fill="none"/>
+    {/each}
+    {#each Array.from({length:36},(_,i)=>i) as i}
+      <g transform={`rotate(${i*10}) translate(0 -238)`}>
+        <path d="M0 -10 Q9 -2 0 10 Q-9 -2 0 -10Z" fill={`hsl(${i*10},85%,65%)`} fillOpacity=".7" stroke="#e2e8f0" strokeWidth=".5"/>
+        {#if i%3===0}
+          <circle r="2.4" fill="#ffffff"/>
+        {/if}
+      </g>
+    {/each}
+    <circle r="288" fill="none" stroke="url(#celestial-spectrum)" strokeWidth="3"/>
+    <circle r="294" fill="none" stroke="#475569" strokeWidth=".8"/>
+    {#each Array.from({length:12},(_,i)=>i) as i}
+      <text x={306*Math.sin(i*Math.PI/6)} y={4-306*Math.cos(i*Math.PI/6)} textAnchor="middle" fontSize="10" fill="#cbd5e1">{i*30}°</text>
+    {/each}
+    <circle r="15" fill="#0f172a" stroke="#67e8f9" strokeWidth="1"/>
+    <circle r="6" fill="url(#celestial-jewel)"/>
+  </g>
+  <rect x="65" y="673" width="570" height="4" rx="2" fill="url(#celestial-spectrum)"/>
+  <g fontSize="11" fill="#94a3b8" textAnchor="middle">
+    <text x="130" y="698">R = 168</text>
+    <text x="235" y="698">r = 63</text>
+    <text x="350" y="698">12 curves</text>
+    <text x="475" y="698">8,652 samples</text>
+    <text x="580" y="698">0–360°</text>
+  </g>
+</svg>

@@ -1,0 +1,72 @@
+<svg viewBox="0 0 720 775" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="supernova-bg">
+      <stop offset="0%" stopColor="#312e81"/>
+      <stop offset="37%" stopColor="#172554"/>
+      <stop offset="80%" stopColor="#020617"/>
+      <stop offset="100%" stopColor="#000000"/>
+    </radialGradient>
+    <radialGradient id="supernova-core">
+      <stop offset="0%" stopColor="#ffffff"/>
+      <stop offset="25%" stopColor="#fef08a"/>
+      <stop offset="60%" stopColor="#f97316"/>
+      <stop offset="100%" stopColor="#db2777" stopOpacity="0"/>
+    </radialGradient>
+    <linearGradient id="supernova-rainbow" x1="0%" y1="0%" x2="100%" y2="100%">
+      {#each ["#ef4444","#f97316","#facc15","#4ade80","#22d3ee","#818cf8","#e879f9"] as c,i}
+        <stop offset={`${i*100/6}%`} stopColor={c}/>
+      {/each}
+    </linearGradient>
+    <clipPath id="supernova-clip"><circle r="314"/></clipPath>
+  </defs>
+  <rect width="720" height="775" rx="15" fill="url(#supernova-bg)"/>
+  <text x="360" y="34" fontSize="22" letterSpacing="6" fill="#f8fafc" textAnchor="middle">HARMONIC SUPERNOVA</text>
+  <text x="360" y="56" fontSize="11" letterSpacing="2" fill="#94a3b8" textAnchor="middle">A SYMPHONY OF MATHEMATICAL CURVES</text>
+  <g transform="translate(360 385)">
+    <g clipPath="url(#supernova-clip)">
+      {#each Array.from({length:360},(_,i)=>i) as i}
+        <circle cx={(246+(i*137%67))*Math.cos(i*2.399963)} cy={(246+(i*137%67))*Math.sin(i*2.399963)} r={i%19===0?2.3:i%3===0?1.2:.55} fill={`hsl(${i*137%360},90%,78%)`} fillOpacity={i%3===0?.8:.35}/>
+      {/each}
+      {#each Array.from({length:120},(_,i)=>i) as i}
+        <path d={`M${270*Math.cos(i*Math.PI/60)} ${270*Math.sin(i*Math.PI/60)} Q${50*Math.cos(i*Math.PI/60+1)} ${50*Math.sin(i*Math.PI/60+1)} ${270*Math.cos(i*Math.PI/60+2.6)} ${270*Math.sin(i*Math.PI/60+2.6)}`} stroke={`hsl(${i*3},90%,65%)`} strokeOpacity=".14" strokeWidth=".8" fill="none"/>
+      {/each}
+      {#each Array.from({length:18},(_,i)=>i) as i}
+        <polygon points={Array.from({length:12},(_,j)=>`${(275-i*9)*Math.cos(j*Math.PI/6)},${(275-i*9)*Math.sin(j*Math.PI/6)}`).join(" ")} transform={`rotate(${i*4.2})`} stroke={`hsl(${210+i*13},80%,67%)`} strokeOpacity=".32" fill="none" strokeWidth=".9"/>
+      {/each}
+      {#each [3,5,7,9,11,13,17] as frequency,k}
+        {#each [-1,1] as sign,j}
+          <path d={Array.from({length:721},(_,i)=>`${i===0?"M":"L"}${((210-k*11)*Math.cos(frequency*i*Math.PI/360)*Math.cos(i*Math.PI/360+sign*k*.11)).toFixed(2)} ${((210-k*11)*Math.cos(frequency*i*Math.PI/360)*Math.sin(i*Math.PI/360+sign*k*.11)).toFixed(2)}`).join(" ")+" Z"} stroke={`hsl(${(frequency*19+j*80)%360},90%,68%)`} strokeOpacity=".55" strokeWidth={k%2===0?1.25:.8} fill="none"/>
+        {/each}
+      {/each}
+      {#each [{a:3,b:4,c:"#22d3ee"},{a:5,b:7,c:"#c084fc"},{a:7,b:9,c:"#fb7185"},{a:11,b:13,c:"#facc15"},{a:13,b:17,c:"#4ade80"}] as harmonic,k}
+        <path d={Array.from({length:1201},(_,i)=>`${i===0?"M":"L"}${((235-k*19)*Math.sin(harmonic.a*i*Math.PI/600+Math.PI/2)).toFixed(2)} ${((235-k*19)*Math.sin(harmonic.b*i*Math.PI/600)).toFixed(2)}`).join(" ")+" Z"} stroke={harmonic.c} strokeWidth=".8" strokeOpacity=".54" fill="none" transform={`rotate(${k*11})`}/>
+      {/each}
+      {#each Array.from({length:24},(_,i)=>i) as i}
+        <g transform={`rotate(${i*15})`}>
+          <path d="M0 -285 C-18 -270 -25 -250 0 -230 C25 -250 18 -270 0 -285Z" stroke="#e2e8f0" strokeWidth=".9" strokeOpacity=".8" fill={`hsl(${i*15},90%,55%)`} fillOpacity=".35"/>
+          <circle cy="-285" r="2.8" fill="#ffffff"/>
+        </g>
+      {/each}
+      <circle r="45" fill="url(#supernova-core)"/>
+      {#each Array.from({length:24},(_,i)=>i) as i}
+        <ellipse cy="-20" rx="4.5" ry="27" transform={`rotate(${i*15})`} fill={`hsl(${i*15},95%,68%)`} fillOpacity=".65" stroke="#ffffff" strokeWidth=".45"/>
+      {/each}
+      <circle r="11" fill="#fff7ed"/>
+      <circle r="5" fill="#ffffff"/>
+    </g>
+    {#each [295,306,314,320] as r,i}
+      <circle r={r} fill="none" stroke={i===2?"url(#supernova-rainbow)":"#64748b"} strokeWidth={i===2?2.5:.8} strokeOpacity={i===2?1:.6} strokeDasharray={i===0?"2 5":"none"}/>
+    {/each}
+    {#each Array.from({length:60},(_,i)=>i) as i}
+      <g transform={`rotate(${i*6})`}>
+        <line y1="-320" y2={i%5===0?-307:-315} stroke={i%5===0?"#fbbf24":"#94a3b8"} strokeWidth={i%5===0?2:.8}/>
+        {#if i%5===0}
+          <path d="M0 -328 L4 -324 L0 -320 L-4 -324Z" fill="#fef3c7"/>
+        {/if}
+      </g>
+    {/each}
+  </g>
+  <rect x="50" y="730" width="620" height="4" rx="2" fill="url(#supernova-rainbow)"/>
+  <text x="360" y="752" textAnchor="middle" fontSize="11" fill="#cbd5e1">14 rose curves · 5 Lissajous figures · 18 polygons · 360 particles</text>
+  <text x="360" y="767" textAnchor="middle" fontSize="10" fill="#94a3b8">16,099 parametric curve samples</text>
+</svg>

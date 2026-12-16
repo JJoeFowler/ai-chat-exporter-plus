@@ -14,6 +14,7 @@ import {
   type TextdocVersion,
 } from './canvas';
 import { assetPointerSchema, type RawConversation, type RawMessage } from './schema';
+import { extractGenuiVisuals } from './genui/visuals';
 import { cleanAnswer, sandboxPaths, sourcesOf, type Source } from './text';
 
 /**
@@ -23,7 +24,13 @@ import { cleanAnswer, sandboxPaths, sourcesOf, type Source } from './text';
 export type FileRef =
   | { kind: 'file'; fileId: string }
   /** A file made by code, linked as `sandbox:<path>` from the message `messageId`. */
-  | { kind: 'sandbox'; messageId: string; path: string };
+  | { kind: 'sandbox'; messageId: string; path: string }
+  /**
+   * A drawing the reply wrote as generative-UI markup, already made plain SVG
+   * and saved as a PNG; or, when `sourceOnly`, its markup as the reply had it,
+   * saved as inert text because its template could not be run.
+   */
+  | { kind: 'drawing'; svg: string; source: string; sourceOnly?: true };
 
 export interface ExtractedText {
   text: string;
@@ -135,6 +142,8 @@ function turns(path: RawMessage[]): RawMessage[][] {
 
 class Builder {
   readonly files = new Map<string, FileRef>();
+  /** Numbers the drawings across the chat: diagram-01.png, diagram-02.png. */
+  private drawings = 0;
 
   constructor(
     private readonly options: ConversationOptions,
@@ -251,7 +260,9 @@ class Builder {
         continue;
       }
       if (type === 'text' || type === 'multimodal_text') {
-        const raw = textParts(m);
+        // Before cleanAnswer, which strips layout tags and with them the drawings' <text> labels.
+        const genui = extractGenuiVisuals(textParts(m), (n) => `${m.id}:visual:${n}`);
+        const raw = genui.text;
         const markdown = cleanAnswer(raw, {
           sources,
           references: m.metadata.content_references,
@@ -269,6 +280,7 @@ class Builder {
           },
         });
         if (markdown) blocks.push({ type: 'text', markdown });
+        this.visuals(genui.visuals, attachments);
         for (const path of sandboxPaths(raw)) {
           const id = `${m.id}:${path}`;
           attachments.push({
@@ -324,6 +336,35 @@ class Builder {
         if (b.type === 'tool-call' && b.name === m.author.name) b.name = 'image_gen';
     }
     this.images(m, attachments, m.metadata.image_gen_title ?? null);
+  }
+
+  /**
+   * Drawings of a generative-UI reply, shown where they were in its text: one
+   * inline attachment each, whose source the adapter fills in by drawing it on
+   * the page. Names are numbered across the chat, so the files sort in reading
+   * order.
+   */
+  private visuals(
+    visuals: ReturnType<typeof extractGenuiVisuals>['visuals'],
+    attachments: Attachment[],
+  ) {
+    const two = (n: number) => String(n).padStart(2, '0');
+    for (const { key, visual } of visuals) {
+      attachments.push({
+        id: key,
+        name: `diagram-${two(++this.drawings)}.png`,
+        mime: 'image/png',
+        origin: 'image',
+        source: null,
+        inline: true,
+      });
+      this.files.set(key, {
+        kind: 'drawing',
+        svg: visual.svg,
+        source: visual.source,
+        ...(visual.sourceOnly ? { sourceOnly: true as const } : {}),
+      });
+    }
   }
 
   /** Images in a model's or a tool's message: generated ones, named by their title. */
