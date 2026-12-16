@@ -92,18 +92,176 @@ export function sandboxPaths(markdown: string): string[] {
   ];
 }
 
+/** A line that opens a fenced code block: three or more backticks or tildes, then the info string. Layout markup may indent it. */
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})(.*)$/;
+
+/** A line that could close a fenced code block: only backticks or tildes. */
+const FENCE_CLOSE = /^\s*(`{3,}|~{3,})\s*$/;
+
+/** The fence marker a line opens a code block with, or null. A backtick fence's info string cannot hold a backtick. */
+function opensFence(line: string): string | null {
+  const open = FENCE_OPEN.exec(line);
+  if (!open?.[1] || (open[1][0] === '`' && open[2]?.includes('`'))) return null;
+  return open[1];
+}
+
+/** Whether `line` closes the fence opened by `marker`: the same character, at least as many, and nothing after. */
+function closesFence(line: string, marker: string): boolean {
+  const close = FENCE_CLOSE.exec(line)?.[1];
+  return !!close && close[0] === marker[0] && close.length >= marker.length;
+}
+
+/** The `>` markers of a block quote at the start of a line, with the spaces around them. */
+const QUOTE_PREFIX = /^(?:[ \t]*>[ \t]?)+/;
+
+/** A fenced code block: where it starts and ends in the text, and the first word of its info string. */
+export interface CodeFence {
+  /** Offset of the opening fence line. */
+  start: number;
+  /** Offset just after the closing fence line, or the end of the text when it never closes. */
+  end: number;
+  /** The language word after the opening fence (`mermaid` in ```` ```mermaid ````), lower case, or empty. */
+  language: string;
+}
+
+/**
+ * The fenced code blocks of `markdown`, in order, at the top level and in
+ * block quotes, list items and layout blocks. As in CommonMark, a block ends
+ * only at a line of the same character at least as long as the one that
+ * opened it, so a ```` ``` ```` inside a ```` ```` ```` block is content, not
+ * a new block; a block in a quote also ends where the quote does; and a block
+ * left open runs to the end of the text.
+ */
+export function codeFences(markdown: string): CodeFence[] {
+  const fences: CodeFence[] = [];
+  let open: { marker: string; start: number; language: string; quoted: boolean } | null = null;
+  let at = 0;
+  const finish = (end: number) => {
+    if (!open) return;
+    fences.push({
+      start: open.start,
+      end: Math.min(end, markdown.length),
+      language: open.language,
+    });
+    open = null;
+  };
+  for (const line of markdown.split('\n')) {
+    const next = at + line.length + 1;
+    const quote = QUOTE_PREFIX.exec(line)?.[0] ?? '';
+    const inner = line.slice(quote.length);
+    if (open) {
+      if (open.quoted && !quote) finish(at);
+      else {
+        if (closesFence(open.quoted ? inner : line, open.marker)) finish(next);
+        at = next;
+        continue;
+      }
+    }
+    const marker = opensFence(inner);
+    if (marker) {
+      const info = inner.slice(inner.indexOf(marker) + marker.length);
+      const language = info.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
+      open = { marker, start: at, language, quoted: Boolean(quote) };
+    }
+    at = next;
+  }
+  finish(markdown.length);
+  return fences;
+}
+
+/**
+ * An inline code span on one line: a backtick run, then anything up to the
+ * same run (a `` `<CodeBlock>` `` example). Kept to one line so that the
+ * backticks of template literals in layout markup cannot pair up across lines.
+ */
+const INLINE_CODE = /(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g;
+
+/**
+ * Where code sits in the text, as [start, end) offsets in order: its fenced
+ * blocks, its inline code spans, and its canvases (`<WritingBlock>`), whose
+ * content is saved as a file of its own and must reach it exactly as written.
+ */
+export function codeRanges(text: string): [number, number][] {
+  const canvases = [...text.matchAll(WRITING_BLOCK)].map((m): [number, number] => [
+    m.index,
+    m.index + m[0].length,
+  ]);
+  const fences = codeFences(text)
+    .map((f): [number, number] => [f.start, f.end])
+    .filter(([start]) => !canvases.some(([a, b]) => start >= a && start < b));
+  const outside = [...canvases, ...fences];
+  const spans = [...text.matchAll(INLINE_CODE)]
+    .map((m): [number, number] => [m.index, m.index + m[0].length])
+    .filter(([start]) => !outside.some(([a, b]) => start >= a && start < b));
+  return [...outside, ...spans].sort((a, b) => a[0] - b[0]);
+}
+
+/** Whether the text at `offset` is inside one of the code ranges. */
+export const inCode = (ranges: [number, number][], offset: number) =>
+  ranges.some(([from, to]) => offset >= from && offset < to);
+
+/**
+ * ChatGPT's code block component, `<CodeBlock language="mermaid">…</CodeBlock>`
+ * (seen 2026-12-15): its attributes (group 1) and its code (group 2).
+ */
+const CODE_BLOCK_TAG = /<CodeBlock\b((?:[^>"{]|"[^"]*"|\{[^}]*\})*)>([\s\S]*?)<\/CodeBlock>/g;
+
+/** The `language` of a `<CodeBlock>`, quoted (`language="svg"`) or as a JSX string (`language={"svg"}`). */
+const CODE_BLOCK_LANGUAGE = /\blanguage=(?:"([^"]*)"|\{\s*["'`]([^"'`]*)["'`]\s*\})/;
+
+/** A run of backticks, to choose a fence longer than any inside the code. */
+const BACKTICKS = /`+/g;
+
+/**
+ * ChatGPT's `<CodeBlock language="…">` tags as fenced code blocks, so the code
+ * reads as code in every note (and a `mermaid` block is drawn by Obsidian and
+ * GitHub). The fence is longer than any backtick run inside the code. Only
+ * the line break right after the opening tag and the one before the closing
+ * tag (with its indentation) are dropped; the code's own spacing is kept. A
+ * tag inside code (a fenced or inline example of the component) is left as
+ * written.
+ */
+export function codeBlockTags(markup: string): string {
+  const code = codeRanges(markup);
+  return markup.replace(
+    CODE_BLOCK_TAG,
+    (match: string, attrs: string, body: string, offset: number) => {
+      if (inCode(code, offset)) return match;
+      const language = CODE_BLOCK_LANGUAGE.exec(attrs);
+      const longest = Math.max(2, ...[...body.matchAll(BACKTICKS)].map((r) => r[0].length));
+      const fence = '`'.repeat(longest + 1);
+      const lines = body.replace(/^\r?\n/, '').replace(/\r?\n[ \t]*$/, '');
+      return `\n\n${fence}${language?.[1] ?? language?.[2] ?? ''}\n${lines}\n${fence}\n\n`;
+    },
+  );
+}
+
 /**
  * A rich answer's layout as plain Markdown: the tags go, the text in them stays,
  * each line of a `<row>` or `<box>` a paragraph of its own (unindented, or it
- * would read as code). Code blocks are left as they are.
+ * would read as code). Code blocks are left exactly as they are, inside a
+ * layout block too, and a fence closes only at a matching fence, so a
+ * ```` ``` ```` example inside a ```` ```` ```` block stays part of it.
  */
 export function flattenLayout(markdown: string): string {
   let depth = 0;
-  let fence = false;
+  let fence: string | null = null;
   const out: string[] = [];
   for (const line of markdown.split('\n')) {
-    if (depth === 0 && /^\s*(```|~~~)/.test(line)) fence = !fence;
-    const tags = fence ? null : line.match(LAYOUT_TAG);
+    if (fence) {
+      const closes = closesFence(line, fence);
+      out.push(closes && depth > 0 ? line.trimStart() : line);
+      if (closes) fence = null;
+      continue;
+    }
+    const marker = opensFence(line);
+    if (marker) {
+      fence = marker;
+      // Inside a layout block the fence is indented like the markup; unindented it stays a fence.
+      out.push(depth > 0 ? line.trimStart() : line);
+      continue;
+    }
+    const tags = line.match(LAYOUT_TAG);
     if (!tags && depth === 0) {
       out.push(line);
       continue;
@@ -123,7 +281,7 @@ export function flattenLayout(markdown: string): string {
 }
 
 export function cleanAnswer(markdown: string, ctx: CleanContext): string {
-  let out = flattenLayout(markdown);
+  let out = flattenLayout(codeBlockTags(markdown));
   // Only marks are replaced: other references (code blocks) point at real Markdown.
   for (const ref of ctx.references) {
     if (ref.matched_text.includes('')) {
