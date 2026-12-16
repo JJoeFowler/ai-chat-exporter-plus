@@ -14,7 +14,8 @@ import { expandTemplate } from '../../../src/adapters/chatgpt/genui/svg';
 import { extractGenuiVisuals, genuiPictures } from '../../../src/adapters/chatgpt/genui/visuals';
 import { LIGHT_COLORS } from '../../../src/adapters/chatgpt/genui/raster';
 import { codeFences } from '../../../src/adapters/chatgpt/text';
-import type { RawGenui } from '../../../src/adapters/chatgpt/schema';
+import { conversationSchema, type RawGenui } from '../../../src/adapters/chatgpt/schema';
+import { toConversation } from '../../../src/adapters/chatgpt/normalize';
 import type { Attachment } from '../../../src/model/conversation';
 import type { FetchLike } from '../../../src/util/http';
 import { chatgptServer, loadConversations, ORIGIN } from './server';
@@ -466,5 +467,81 @@ describe('a read that saves no files', () => {
     const files = c.messages.flatMap((m) => m.attachments).filter((a) => a.inline);
     expect(files.length).toBeGreaterThan(0);
     expect(files.every((a) => a.source === null)).toBe(true);
+  });
+});
+
+describe('after the closeout review', () => {
+  // A canvas's content went through visual extraction before it was saved, so
+  // an HTML canvas holding an SVG was saved with a placeholder in place of it.
+  it('saves a code canvas holding an SVG exactly, and draws nothing from it', () => {
+    // Arrange: a reply with an HTML canvas holding an SVG, and no writing_blocks override.
+    const html = '<html><body><svg viewBox="0 0 10 10"><circle r="5"/></svg></body></html>';
+    const raw = conversationSchema.parse({
+      title: 'Canvas',
+      create_time: 1,
+      update_time: 2,
+      conversation_id: 'c1',
+      current_node: 'a',
+      mapping: {
+        root: { id: 'root', parent: null, children: ['u'] },
+        u: {
+          id: 'u',
+          parent: 'root',
+          children: ['a'],
+          message: {
+            id: 'u',
+            author: { role: 'user' },
+            content: { content_type: 'text', parts: ['Make a page'] },
+            metadata: {},
+            recipient: 'all',
+          },
+        },
+        a: {
+          id: 'a',
+          parent: 'u',
+          children: [],
+          message: {
+            id: 'a',
+            author: { role: 'assistant' },
+            content: {
+              content_type: 'text',
+              parts: [`Here:\n\n<WritingBlock id="c" variant="html">${html}</WritingBlock>`],
+            },
+            metadata: {},
+            recipient: 'all',
+          },
+        },
+      },
+    });
+
+    // Act: normalize it.
+    const { conversation } = toConversation(raw, {
+      url: 'https://chatgpt.com/c/c1',
+      options: { artifactVersions: 'latest' },
+    });
+
+    // Assert: one canvas file holding the SVG as written, and no drawing.
+    const attachments = conversation.messages.flatMap((m) => m.attachments);
+    expect(attachments).toHaveLength(1);
+    const canvas = attachments[0]?.source;
+    expect(canvas?.kind === 'text' ? canvas.text : '').toContain(
+      '<svg viewBox="0 0 10 10"><circle r="5"/></svg>',
+    );
+    expect(attachments.some((a) => a.name.startsWith('diagram-'))).toBe(false);
+  });
+
+  // \u and \x escapes were read as the letter after the backslash, so π
+  // became "u03c0" in a drawn label with no sign that anything was wrong.
+  it('decodes Unicode and hexadecimal escapes, and refuses a malformed one', () => {
+    // Arrange / Act / Assert: a quoted string, a template literal, a code point, and a broken escape.
+    expect(evalExpr(String.raw`'\u03c0 \x41'`)).toBe('π A');
+    expect(evalExpr('`\\u{1F600} ${1}`')).toBe('😀 1');
+    expect(() => evalExpr(String.raw`'\uZZ'`)).toThrow(ExprError);
+    const { visuals } = extractGenuiVisuals(
+      String.raw`<svg><text>{'\uZZ'}</text></svg>`,
+      null,
+      keyOf,
+    );
+    expect(visuals[0]?.visual).toMatchObject({ kind: 'drawing', sourceOnly: true });
   });
 });
