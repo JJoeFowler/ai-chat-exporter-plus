@@ -102,6 +102,7 @@ async function runExport(
       options: {
         artifactVersions: settings.artifactVersions,
         drawingColors: settings.drawingColors,
+        prepareVisualFiles: settings.saveAttachments,
       },
     });
     const conversation = messageIds ? selectMessages(read, messageIds) : read;
@@ -206,6 +207,7 @@ export async function copyCurrent(
       options: {
         artifactVersions: settings.artifactVersions,
         drawingColors: settings.drawingColors,
+        prepareVisualFiles: false,
       },
     });
     const conversation = messageIds ? selectMessages(read, messageIds) : read;
@@ -233,6 +235,7 @@ export async function outlineCurrent(tabId: number): Promise<ChatOutline> {
     options: {
       artifactVersions: settings.artifactVersions,
       drawingColors: settings.drawingColors,
+      prepareVisualFiles: false,
     },
   });
   return outline(conversation);

@@ -1,8 +1,11 @@
 // ChatGPT generative UI in Chrome: every drawing of the stress corpus
 // (tests/fixtures/chatgpt/genui-corpus) drawn into a real PNG by the chat page,
-// every hostile one kept as its source in a .svg.txt, code left as code with a
-// preview after an svg block, and search pictures read on the page (CORS
-// allowed) or fetched by the sink (not allowed), each named after its bytes.
+// every hostile one kept as its exact source in a .svg.txt, each checked by
+// its own file; code left as code with a preview after an svg block; and
+// search pictures placed at the image tag that names them (`ref`, as ChatGPT
+// writes it), read on the page (CORS allowed) or fetched by the sink (not
+// allowed), each named after its bytes, and an HTML answer with no CORS
+// marked unavailable rather than saved as a picture.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,6 +43,20 @@ const node = (n, parent, role, text, metadata = {}) => ({
   },
 });
 
+/** One image component's result: a picture at /stand/<path>, search result image <index> of turn 900. */
+const picture = (path, title, original, index) => ({
+  state: {
+    images: [
+      {
+        content_url: `https://images.openai.com/stand/${path}`,
+        title,
+        original_content_url: `https://example.org/${original}`,
+        refs: [{ turn_index: 900, ref_type: 'image', ref_index: index }],
+      },
+    ],
+  },
+});
+
 /** A chat with one reply per corpus drawing and code case, after one question. */
 function corpusChat(id) {
   const replies = [
@@ -47,7 +64,15 @@ function corpusChat(id) {
       (d) => `${d.file}:\n\n<box>\n${read(d.file)}\n</box>\n\nEnd of ${d.file}.`,
     ),
     ...corpus.code.map((c) => read(c.file)),
-    'Two dogs:\n\n<AsyncImage index={0} />\n\nAnd another:\n\n<AsyncImage index={1} />',
+    [
+      'Two dogs:',
+      '<AsyncImage ref="turn900image0" aspectRatio="3:4"/>',
+      'And another:',
+      '<AsyncImage ref="turn900image1" aspectRatio="3:4"/>',
+      'Not a dog:',
+      '<AsyncImage ref="turn900image2" aspectRatio="3:4"/>',
+      'The end.',
+    ].join('\n\n'),
   ];
   const nodes = [node(0x71, null, 'user', 'Stress test drawings.')];
   replies.forEach((text, i) => {
@@ -57,23 +82,11 @@ function corpusChat(id) {
             model_dil_v2: {
               appData: {
                 opGenui: {
+                  // One component result per picture, as ChatGPT gives them, listed in another order.
                   componentResults: {
-                    [uuid(0x7f)]: {
-                      state: {
-                        images: [
-                          {
-                            content_url: 'https://images.openai.com/stand/readable',
-                            title: 'Readable',
-                            original_content_url: 'https://example.org/a.jpg',
-                          },
-                          {
-                            content_url: 'https://images.openai.com/stand/no-cors',
-                            title: 'Not readable',
-                            original_content_url: 'https://example.org/b.gif',
-                          },
-                        ],
-                      },
-                    },
+                    [uuid(0x7d)]: picture('html', 'HTML page', 'c.jpg', 2),
+                    [uuid(0x7e)]: picture('no-cors', 'Not readable', 'b.gif', 1),
+                    [uuid(0x7f)]: picture('readable', 'Readable', 'a.jpg', 0),
                   },
                 },
               },
@@ -116,6 +129,11 @@ export default {
         '/static-rsc-4/test-ruler': { bytes: png(2), cors: true },
         '/stand/readable': { bytes: readable, cors: true },
         '/stand/no-cors': { bytes: png(3), cors: false },
+        '/stand/html': {
+          bytes: Buffer.from('<html>Not found</html>'),
+          cors: false,
+          type: 'text/html',
+        },
       },
     });
     const stand = await startStand({ extDir, ...fake });
@@ -145,7 +163,8 @@ export default {
       // The corpus: every drawing drawn or kept as its source, as corpus.json says.
       const second = await stand.exportTab(`https://chatgpt.com/c/${big.conversation_id}`);
       assert.equal(second.ok, true);
-      assert.equal(second.failedAttachmentCount, 0, 'no file failed');
+      // The HTML answer is the one file not saved: marked unavailable, not failed while writing.
+      assert.equal(second.failedAttachmentCount, 1, 'only the HTML answer not saved');
       all = stand.files().filter((f) => f.includes('Stress test drawings'));
       const pngs = all.filter((f) => /\/files\/diagram-\d+\.png$/.test(f));
       const sources = all.filter((f) => /\/files\/diagram-\d+\.svg\.txt$/.test(f));
@@ -157,6 +176,24 @@ export default {
         const s = pngSize(stand.read(path));
         assert.ok(s && s.width > 0 && s.height > 0, `${path} is a PNG`);
       }
+      // Each drawing by its own file (one visual per reply, numbered in reading
+      // order): two wrong outcomes can no longer cancel out in the counts, and a
+      // refused one is its source exactly as the reply wrote it.
+      for (const [i, drawing] of corpus.drawings.entries()) {
+        const stem = `/files/diagram-${String(i + 1).padStart(2, '0')}`;
+        const suffix = drawing.expect === 'png' ? '.png' : '.svg.txt';
+        const path = all.find((f) => f.endsWith(stem + suffix));
+        assert.ok(path, `${drawing.file} saved as ${stem}${suffix}`);
+        if (drawing.expect === 'source') {
+          assert.equal(stand.read(path).toString('utf8'), read(drawing.file), drawing.file);
+        }
+      }
+      // The code block's preview is the drawing after the corpus.
+      const preview = `/files/diagram-${String(corpus.drawings.length + 1).padStart(2, '0')}.png`;
+      assert.ok(
+        all.some((f) => f.endsWith(preview)),
+        `the svg block's preview saved as ${preview}`,
+      );
       const note = all.find((f) => f.endsWith('.md'));
       const markdown = stand.read(note).toString('utf8');
       assert.match(markdown, /\*\*Preview:\*\*/, 'the svg code block has its preview');
@@ -183,6 +220,22 @@ export default {
         dogs.some((f) => stand.read(f).equals(readable)),
         'the readable picture byte for byte',
       );
+      assert.ok(
+        dogs.some((f) => stand.read(f).equals(png(3))),
+        'the picture the sink fetched byte for byte',
+      );
+      // Each at the tag that names it by ref, not after the reply.
+      assert.match(
+        markdown,
+        /Two dogs:\s+!\[Readable\]\([^)]+\)\s+And another:\s+!\[Not readable\]\([^)]+\)\s+Not a dog:/,
+        'each picture where its image tag was',
+      );
+      // The HTML answer: no file, and the reason in the note.
+      assert.ok(
+        !all.some((f) => /\/files\/web-image-\d+\.(?!png$)\w+$/.test(f)),
+        'nothing saved under a guessed image name',
+      );
+      assert.match(markdown, /images\.openai\.com did not return a picture/, 'the reason given');
     } finally {
       await stand.close();
     }

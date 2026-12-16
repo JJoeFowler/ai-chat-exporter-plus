@@ -1,4 +1,5 @@
 import { HttpError, isNetworkError, type FetchLike, type RetryOptions } from '../util/http';
+import { fetchPicture } from '../util/picture-fetch';
 import type { FileSource } from './types';
 
 /** A source that can cross extension messaging. */
@@ -6,15 +7,23 @@ export type TransferableSource = Exclude<FileSource, { kind: 'blob' }>;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Files already downloaded in this context, by URL, each taken once by sourceBlob. */
+/** Files already downloaded in this context, by `prefetchKey`, each taken once by sourceBlob. */
 const prefetched = new Map<string, Blob>();
 /** Kept at most: a file fetched but never written must not hold memory for long. */
 const MAX_PREFETCHED = 20;
 
+/**
+ * Where a downloaded file is kept: its URL, marked for a restricted source, so
+ * a file read by one set of rules is never handed to a write that asked for
+ * the other.
+ */
+const prefetchKey = (url: string, restricted?: boolean) => (restricted ? `restricted:${url}` : url);
+
 /** Keeps a downloaded file for the write that comes next (see the offscreen `file:sniff`). */
-export function keepPrefetched(url: string, blob: Blob): void {
-  prefetched.delete(url);
-  prefetched.set(url, blob);
+export function keepPrefetched(url: string, blob: Blob, restricted?: boolean): void {
+  const key = prefetchKey(url, restricted);
+  prefetched.delete(key);
+  prefetched.set(key, blob);
   while (prefetched.size > MAX_PREFETCHED)
     prefetched.delete(prefetched.keys().next().value as string);
 }
@@ -22,6 +31,8 @@ export function keepPrefetched(url: string, blob: Blob): void {
 /**
  * Reads a source into a Blob. URLs are fetched with the user's cookies: the
  * extension has host permission for the platform, so CORS does not apply. A
+ * restricted URL is read by the rules of util/picture-fetch.ts instead, and an
+ * answer that is too large or not a picture fails as a `FileWriteError`. A
  * dropped connection, 429 or 5xx is tried again after 1, 2 and 4 s: in a long
  * export over a weak connection, files failed that downloaded fine a minute later.
  */
@@ -38,13 +49,21 @@ export async function sourceBlob(
     case 'docx':
       throw new Error('A Word note is made by the offscreen document (offscreen/word-notes.ts)');
     case 'url': {
-      const kept = prefetched.get(source.url);
+      const key = prefetchKey(source.url, source.restricted);
+      const kept = prefetched.get(key);
       if (kept) {
-        prefetched.delete(source.url);
+        prefetched.delete(key);
         return kept;
       }
       for (let attempt = 0; ; attempt++) {
         try {
+          if (source.restricted) {
+            const read = await fetchPicture(fetchFn, source.url);
+            if ('blob' in read) return read.blob;
+            throw new FileWriteError(
+              read.refused === 'too-large' ? 'PICTURE_TOO_LARGE' : 'NOT_A_PICTURE',
+            );
+          }
           const response = await fetchFn(source.url, { credentials: 'include' });
           if (!response.ok) throw new HttpError(response.status, source.url);
           // Reading the body fails with a TypeError too when the connection drops.

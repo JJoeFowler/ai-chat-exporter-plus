@@ -26,6 +26,7 @@
  */
 import type { RawGenui } from '../schema';
 import { codeFences } from '../text';
+import { matchBrace } from './expr';
 import { genuiSvgToSvg, toValidSvg } from './svg';
 
 /**
@@ -43,6 +44,12 @@ export interface GenuiDrawing {
   kind: 'drawing';
   /** Plain SVG, ready to render; or, when `sourceOnly`, the drawing's markup exactly as the reply had it. */
   svg: string;
+  /**
+   * The drawing exactly as the reply wrote it: the template for a generative-UI
+   * drawing, the code for an svg code block. What is saved, as inert text,
+   * when the drawing cannot be made into a PNG.
+   */
+  source: string;
   /**
    * The template could not be run (something unsupported, broken or too
    * costly): the source is saved as inert text, never drawn or opened as SVG.
@@ -83,11 +90,15 @@ export interface GenuiVisuals {
  */
 const CAPTION_AFTER = /^\s*<caption\b[^>]*>([\s\S]*?)<\/caption>/;
 
-/** The start of a drawing: `<svg` followed by a space or `>` (so `<svgfoo>` does not match). */
-const SVG_START = /<svg[\s>]/g;
+/** Outside a drawing, the start of one: `<svg` followed by a space, `/` or `>` (so `<svgfoo>` does not match). */
+const SVG_OPEN = /<svg(?=[\s/>])/g;
 
-/** An opening `<svg` or a closing `</svg>`, counted to find where a drawing with drawings inside it ends. */
-const SVG_TAG = /<svg[\s>]|<\/svg>/g;
+/**
+ * Inside a drawing, the next thing that matters to where it ends: a comment,
+ * a CDATA section, a closing `</svg>`, an opening `<svg`, any other tag, or a
+ * `{` that starts a template expression.
+ */
+const INSIDE_SVG = /<!--|<!\[CDATA\[|<\/svg\s*>|<svg(?=[\s/>])|<[A-Za-z]|\{/g;
 
 /**
  * ChatGPT's code block component, `<CodeBlock language="mermaid">…</CodeBlock>`:
@@ -118,11 +129,23 @@ const INLINE_CODE = /(`+)(?!`)[^\n]*?[^`\n]\1(?!`)/g;
 const PICTURE_TAG =
   /<((?=[A-Z])[A-Za-z]*Image[A-Za-z]*)\b((?:[^>"{]|"[^"]*"|\{[^}]*\})*?)(?:\/>|>(?:[\s\S]*?<\/\1>)?)/g;
 
-/** The `index={n}` of an image component: which picture of the reply's list it shows. */
+/**
+ * The `ref` of an image component, `ref="turn773278image0"` (or as a JSX
+ * string): the search result it shows, matched against each picture's `refs`.
+ * This is how ChatGPT writes its image tags (seen 2026-12-16).
+ */
+const PICTURE_REF = /\bref=(?:"([^"]*)"|\{\s*["'`]([^"'`]*)["'`]\s*\})/;
+
+/** The `index={n}` of an image component: which picture of the one list it shows, when it has no `ref`. */
 const PICTURE_INDEX = /\bindex=\{\s*(\d+)\s*\}/;
 
-/** Picture file extensions that are kept when the original's URL ends in one. */
-const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'];
+/**
+ * Picture file extensions that are kept as the first guess when the original's
+ * URL ends in one: the ones `util/image-type.ts` can confirm from the bytes. SVG
+ * is not among them: a picture is never saved as an .svg, which would open as a
+ * live document.
+ */
+const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'];
 
 /**
  * A file extension at the end of a URL's path: a dot and three or four letters
@@ -152,45 +175,71 @@ const linkText = (s: string) => s.replace(/([\\[\]])/g, '\\$1');
 /** The inline image link for a visual: `![alt](cc-attachment:key)`. */
 const link = (alt: string, key: string) => `![${linkText(alt)}](${INLINE_SCHEME}${key})`;
 
-/** What a reply's image search found: pictures to save, per component, and links for the rest. */
+/**
+ * One entry of an image component's list, kept in its place so that
+ * `index={n}` always means the n-th entry the reply had: a picture to save
+ * (it has an OpenAI copy), a plain link to its original (it has only that),
+ * or nothing at all (it has neither).
+ */
+export type PictureSlot = (
+  { kind: 'picture'; picture: GenuiPicture } | { kind: 'link'; markdown: string } | { kind: 'none' }
+) & {
+  /** The search results it is, as the reply's image tags name them (`turn773278image0`). */
+  refs: string[];
+};
+
+/** What a reply's image search found: each component result's list, every entry in its place. */
 export interface GenuiPictures {
-  /** Each component result's pictures, in order; only ones with an OpenAI copy. */
-  groups: GenuiPicture[][];
-  /** Pictures with no OpenAI copy: a plain link to where they came from, never fetched. */
-  links: string[];
+  groups: PictureSlot[][];
 }
 
 /**
  * The pictures the reply's image components resolved to, from the metadata as
- * schema.ts parsed it (`model_dil_v2`), kept per component result. Only
+ * schema.ts parsed it (`model_dil_v2`), kept per component result and in
+ * order, entries without an OpenAI copy included (`PictureSlot`). Only
  * OpenAI's copy (`content_url` on images.openai.com) is ever downloaded; a
  * picture without one becomes a plain link to its original, so nothing here
  * reaches any other host.
  */
 export function genuiPictures(genui: RawGenui | null | undefined): GenuiPictures {
   const results = genui?.appData?.opGenui?.componentResults ?? {};
-  const out: GenuiPictures = { groups: [], links: [] };
+  const out: GenuiPictures = { groups: [] };
   for (const result of Object.values(results)) {
-    const group: GenuiPicture[] = [];
-    for (const image of result.state?.images ?? []) {
-      const original = image.original_content_url || null;
-      const alt = plain(image.title ?? '') || 'Image';
-      const url = image.content_url ?? '';
-      if (!isPictureUrl(url)) {
-        if (original && /^https?:\/\//i.test(original))
-          out.links.push(`[${linkText(alt)}](<${original}>)`);
-        continue;
-      }
-      const ext = URL_EXTENSION.exec(original ?? '')?.[1]?.toLowerCase() ?? '';
-      group.push({
-        kind: 'picture',
-        url,
-        original: original && original !== url ? original : null,
-        alt,
-        extension: PICTURE_EXTENSIONS.includes(ext) ? ext.replace('jpeg', 'jpg') : 'jpg',
-      });
-    }
-    if (group.length) out.groups.push(group);
+    const images = result.state?.images;
+    if (!images?.length) continue;
+    out.groups.push(
+      images.map((image): PictureSlot => {
+        const original = image.original_content_url || null;
+        const alt = plain(image.title ?? '') || 'Image';
+        const url = image.content_url ?? '';
+        const refs = image.refs.flatMap((r) =>
+          r.turn_index !== null &&
+          r.turn_index !== undefined &&
+          r.ref_type &&
+          r.ref_index !== null &&
+          r.ref_index !== undefined
+            ? [`turn${r.turn_index}${r.ref_type}${r.ref_index}`]
+            : [],
+        );
+        if (!isPictureUrl(url)) {
+          return original && /^https?:\/\//i.test(original)
+            ? { kind: 'link', markdown: `[${linkText(alt)}](<${original}>)`, refs }
+            : { kind: 'none', refs };
+        }
+        const ext = URL_EXTENSION.exec(original ?? '')?.[1]?.toLowerCase() ?? '';
+        return {
+          kind: 'picture',
+          refs,
+          picture: {
+            kind: 'picture',
+            url,
+            original: original && original !== url ? original : null,
+            alt,
+            extension: PICTURE_EXTENSIONS.includes(ext) ? ext.replace('jpeg', 'jpg') : 'jpg',
+          },
+        };
+      }),
+    );
   }
   return out;
 }
@@ -198,43 +247,155 @@ export function genuiPictures(genui: RawGenui | null | undefined): GenuiPictures
 /**
  * ChatGPT's `<CodeBlock language="…">` tags as fenced code blocks, so the code
  * reads as code in every note (and a `mermaid` block is drawn by Obsidian and
- * GitHub). The fence is longer than any backtick run inside the code.
+ * GitHub). The fence is longer than any backtick run inside the code. Only
+ * the line break right after the opening tag and the one before the closing
+ * tag (with its indentation) are dropped; the code's own spacing is kept. A
+ * tag inside code (a fenced or inline example of the component) is left as
+ * written.
  */
 function codeBlockTags(markup: string): string {
-  return markup.replace(CODE_BLOCK_TAG, (_m, attrs: string, code: string) => {
-    const language = CODE_BLOCK_LANGUAGE.exec(attrs);
-    const longest = Math.max(2, ...[...code.matchAll(BACKTICKS)].map((r) => r[0].length));
-    const fence = '`'.repeat(longest + 1);
-    const body = code.replace(/^\n+/, '').replace(/\s+$/, '');
-    return `\n\n${fence}${language?.[1] ?? language?.[2] ?? ''}\n${body}\n${fence}\n\n`;
-  });
+  const code = codeRanges(markup);
+  return markup.replace(
+    CODE_BLOCK_TAG,
+    (match: string, attrs: string, body: string, offset: number) => {
+      if (inCode(code, offset)) return match;
+      const language = CODE_BLOCK_LANGUAGE.exec(attrs);
+      const longest = Math.max(2, ...[...body.matchAll(BACKTICKS)].map((r) => r[0].length));
+      const fence = '`'.repeat(longest + 1);
+      const lines = body.replace(/^\r?\n/, '').replace(/\r?\n[ \t]*$/, '');
+      return `\n\n${fence}${language?.[1] ?? language?.[2] ?? ''}\n${lines}\n${fence}\n\n`;
+    },
+  );
 }
 
-/** Where code sits in the text: its fenced blocks and its inline code spans, as [start, end) offsets. */
+/**
+ * Where code sits in the text: its fenced blocks (in block quotes and list
+ * items too) and its inline code spans, as [start, end) offsets in order.
+ */
 function codeRanges(text: string): [number, number][] {
   const fences = codeFences(text).map((f): [number, number] => [f.start, f.end]);
   const spans = [...text.matchAll(INLINE_CODE)]
     .map((m): [number, number] => [m.index, m.index + m[0].length])
     .filter(([start]) => !fences.some(([a, b]) => start >= a && start < b));
-  return [...fences, ...spans];
+  return [...fences, ...spans].sort((a, b) => a[0] - b[0]);
 }
 
 /** Whether the text at `offset` is inside one of the code ranges. */
 const inCode = (ranges: [number, number][], offset: number) =>
   ranges.some(([from, to]) => offset >= from && offset < to);
 
+/** Where a tag ends (just after its `>`, and whether it closed itself with `/>`), or how scanning goes on. */
+type TagEnd =
+  | { end: number; selfClosing: boolean }
+  /** Not a tag: a `<` came first. Scanning goes on from there. */
+  | { resume: number }
+  /** A quoted value never closes: nothing after it can be told apart. */
+  | { stop: true };
+
 /**
- * The end of the drawing that starts at `start`, counting any drawings nested
- * inside it, or -1 when it never closes (a reply cut off mid-drawing).
+ * Finds every complete top-level drawing in `text`, `<svg …>` to its own
+ * `</svg>`, outside the `code` ranges, in one pass. Tags are read whole, so a
+ * `>` or `</svg>` inside a quoted attribute value, a `{…}` expression, a
+ * comment or a CDATA section never ends a drawing, a self-closing `<svg … />`
+ * inside one does not count as an opening, and two drawings in a row stay
+ * two. Openings and closings are paired like brackets; one that never closes
+ * (a reply cut off mid-drawing) is skipped, and a complete drawing inside it
+ * still counts. Each character is read a bounded number of times: a `{` with
+ * no matching `}` turns expression reading off for the rest of the text, and
+ * a quote that never closes ends the scan.
  */
-function svgEnd(text: string, start: number): number {
-  SVG_TAG.lastIndex = start;
-  let depth = 0;
-  for (let m = SVG_TAG.exec(text); m; m = SVG_TAG.exec(text)) {
-    depth += m[0] === '</svg>' ? -1 : 1;
-    if (depth === 0) return m.index + m[0].length;
+function svgDrawings(text: string, code: [number, number][]): [number, number][] {
+  const pairs: [number, number][] = [];
+  const open: number[] = [];
+  let braces = true;
+
+  /** Skips a `{…}` expression starting at `at`; returns where to go on from. */
+  const skipBraces = (at: number): number => {
+    if (!braces) return at + 1;
+    try {
+      return matchBrace(text, at) + 1;
+    } catch {
+      braces = false;
+      return at + 1;
+    }
+  };
+
+  /** The end of the tag whose name ends just before `from`. */
+  const tagEnd = (from: number): TagEnd => {
+    for (let j = from; j < text.length; j++) {
+      const c = text[j];
+      const afterEquals = /=\s*$/.test(text.slice(Math.max(from, j - 8), j));
+      if ((c === '"' || c === "'") && afterEquals) {
+        const close = text.indexOf(c, j + 1);
+        if (close < 0) return { stop: true };
+        j = close;
+      } else if (c === '{' && (afterEquals || /\s/.test(text[j - 1] ?? ''))) j = skipBraces(j) - 1;
+      else if (c === '>') return { end: j + 1, selfClosing: text[j - 1] === '/' };
+      else if (c === '<') return { resume: j };
+    }
+    return { stop: true };
+  };
+
+  let i = 0;
+  let codeAt = 0;
+  scan: while (i < text.length) {
+    if (!open.length) {
+      SVG_OPEN.lastIndex = i;
+      const m = SVG_OPEN.exec(text);
+      if (!m) break;
+      while (codeAt < code.length && (code[codeAt]?.[1] ?? 0) <= m.index) codeAt++;
+      const range = code[codeAt];
+      if (range && m.index >= range[0]) {
+        i = range[1];
+        continue;
+      }
+      const tag = tagEnd(m.index + 4);
+      if ('stop' in tag) break;
+      if ('resume' in tag) i = tag.resume;
+      else {
+        if (!tag.selfClosing) open.push(m.index);
+        i = tag.end;
+      }
+      continue;
+    }
+    INSIDE_SVG.lastIndex = i;
+    const m = INSIDE_SVG.exec(text);
+    if (!m) break;
+    const at = m.index;
+    const token = m[0];
+    switch (true) {
+      case token === '<!--':
+      case token === '<![CDATA[': {
+        const close = text.indexOf(token === '<!--' ? '-->' : ']]>', at + token.length);
+        if (close < 0) break scan;
+        i = close + 3;
+        break;
+      }
+      case token === '{':
+        i = skipBraces(at);
+        break;
+      case token.startsWith('</'): {
+        const start = open.pop();
+        if (start !== undefined) pairs.push([start, at + token.length]);
+        i = at + token.length;
+        break;
+      }
+      default: {
+        const tag = tagEnd(at + token.length);
+        if ('stop' in tag) break scan;
+        if ('resume' in tag) i = tag.resume;
+        else {
+          if (token === '<svg' && !tag.selfClosing) open.push(at);
+          i = tag.end;
+        }
+      }
+    }
   }
-  return -1;
+  // The outermost complete drawings: a pair inside another is part of it.
+  pairs.sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const pair of pairs) if (!out.length || pair[0] >= (out.at(-1)?.[1] ?? 0)) out.push(pair);
+  return out;
 }
 
 /** One change to make to the reply's text: replace [start, end) with what `make` returns. */
@@ -271,17 +432,10 @@ export function extractGenuiVisuals(
 
   // Drawings in the markup, and previews after top-level svg code blocks, in reading order.
   const edits: Edit[] = [];
-  const code = codeRanges(text);
-  let after = 0;
-  for (const match of text.matchAll(SVG_START)) {
-    const start = match.index;
-    if (start < after || inCode(code, start)) continue;
-    const close = svgEnd(text, start);
-    if (close < 0) continue;
+  for (const [start, close] of svgDrawings(text, codeRanges(text))) {
     const source = text.slice(start, close);
     const caption = CAPTION_AFTER.exec(text.slice(close));
     const end = close + (caption?.[0].length ?? 0);
-    after = end;
     edits.push({
       start,
       end,
@@ -290,17 +444,19 @@ export function extractGenuiVisuals(
         const alt = captionText || `Diagram ${visuals.length + 1}`;
         let drawing: GenuiDrawing;
         try {
-          drawing = { kind: 'drawing', svg: genuiSvgToSvg(source), alt };
+          drawing = { kind: 'drawing', svg: genuiSvgToSvg(source), source, alt };
         } catch {
           // Any failure costs this drawing only, never the chat: its source is kept as text.
-          drawing = { kind: 'drawing', svg: source, sourceOnly: true, alt };
+          drawing = { kind: 'drawing', svg: source, source, sourceOnly: true, alt };
         }
         const key = add(drawing);
         return `\n\n${link(alt, key)}\n\n${captionText ? `*${captionText}*\n\n` : ''}`;
       },
     });
   }
+  // Only a finished block at the top level is one the page draws; an unfinished one stays code.
   for (const fence of codeFences(text)) {
+    if (!fence.closed || !fence.topLevel) continue;
     if (fence.language !== 'svg' || !/<svg[\s>]/.test(fence.body)) continue;
     const caption = CAPTION_AFTER.exec(text.slice(fence.end));
     edits.push({
@@ -310,7 +466,8 @@ export function extractGenuiVisuals(
         const captionText = caption ? plain(caption[1] ?? '') : '';
         const alt = captionText || 'SVG preview';
         // Plain SVG as written: no template is run, its braces are CSS, not expressions.
-        const key = add({ kind: 'drawing', svg: toValidSvg(fence.body.trim()), alt });
+        const source = fence.body.trim();
+        const key = add({ kind: 'drawing', svg: toValidSvg(source), source, alt });
         return `\n**Preview:**\n\n${link(alt, key)}\n\n${captionText ? `*${captionText}*\n\n` : ''}`;
       },
     });
@@ -325,23 +482,42 @@ export function extractGenuiVisuals(
   text = out + text.slice(last);
 
   // Pictures: each at its own image component when that can be told, the rest after the reply.
-  const { groups, links } = genuiPictures(genui);
+  const { groups } = genuiPictures(genui);
   const keys = new Map<GenuiPicture, string>();
-  for (const picture of groups.flat()) keys.set(picture, add(picture));
+  for (const slot of groups.flat())
+    if (slot.kind === 'picture') keys.set(slot.picture, add(slot.picture));
+  /** The markdown a slot shows as: its saved picture, its link, or nothing. */
+  const shown = (slot: PictureSlot) =>
+    slot.kind === 'picture'
+      ? link(slot.picture.alt, keys.get(slot.picture) ?? '')
+      : slot.kind === 'link'
+        ? slot.markdown
+        : '';
+  /** Each search result's entry, by the name the image tags use for it. */
+  const byRef = new Map<string, PictureSlot>();
+  for (const slot of groups.flat())
+    for (const ref of slot.refs) if (!byRef.has(ref)) byRef.set(ref, slot);
+  // `index` alone does not say which list it means, so it is used only when there is one.
   const indexed = groups.length === 1 ? (groups[0] ?? []) : [];
-  const shown = new Set<GenuiPicture>();
+  const placed = new Set<PictureSlot>();
   const pictureCode = codeRanges(text);
   text = text.replace(PICTURE_TAG, (tag: string, _name: string, attrs: string, offset: number) => {
-    if (inCode(pictureCode, offset) || !keys.size) return tag;
-    const picture = indexed[Number(PICTURE_INDEX.exec(attrs)?.[1])];
-    if (!picture || shown.has(picture)) return '';
-    shown.add(picture);
-    return `\n\n${link(picture.alt, keys.get(picture) ?? '')}\n\n`;
+    if (inCode(pictureCode, offset) || !groups.length) return tag;
+    const ref = PICTURE_REF.exec(attrs);
+    const slot = ref
+      ? byRef.get(ref[1] ?? ref[2] ?? '')
+      : indexed[Number(PICTURE_INDEX.exec(attrs)?.[1])];
+    if (!slot) return '';
+    // The same entry shown twice links to the same file twice.
+    placed.add(slot);
+    const markdown = shown(slot);
+    return markdown ? `\n\n${markdown}\n\n` : '';
   });
-  const rest = [
-    ...[...keys].filter(([picture]) => !shown.has(picture)).map(([p, key]) => link(p.alt, key)),
-    ...links,
-  ];
+  const rest = groups
+    .flat()
+    .filter((slot) => !placed.has(slot))
+    .map(shown)
+    .filter(Boolean);
   if (rest.length) text = `${text.trimEnd()}\n\n${rest.join('\n\n')}`;
 
   return { text, visuals };

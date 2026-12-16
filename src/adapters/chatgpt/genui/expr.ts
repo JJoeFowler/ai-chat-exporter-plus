@@ -126,6 +126,45 @@ export const drawingBudget = (): Budget => ({ steps: 2_000_000, size: 2_000_000,
 /** Arrow functions nested deeper than this are refused, long before the call stack runs out. */
 const MAX_DEPTH = 64;
 
+/**
+ * Brackets, operators and template literals nested deeper than this in one
+ * expression are refused while it is parsed: real drawings nest a few levels,
+ * and a deeper tree would only exhaust the call stack when it is walked.
+ */
+const MAX_NESTING = 200;
+
+/**
+ * How many values an array or object stands for: one for itself plus the size
+ * of everything it holds, counted once per place it appears, so `[a, a, a]`
+ * stands for three times `a`. Cached per object, so working out the size of a
+ * new array costs only its own items. Charging this when an array or object is
+ * made keeps every value an expression holds within the budget, which bounds
+ * the work of a native call that walks it (`JSON.stringify`, `flat`, `join`):
+ * shared arrays nested inside each other can no longer stand for far more than
+ * was paid for.
+ */
+const SIZES = new WeakMap<object, number>();
+function logicalSize(v: Value): number {
+  if (typeof v === 'string') return v.length;
+  if (v === null || typeof v !== 'object') return 1;
+  const known = SIZES.get(v);
+  if (known !== undefined) return known;
+  let size = 1;
+  for (const item of Array.isArray(v) ? (v as Value[]) : Object.values(v))
+    size += logicalSize(item);
+  SIZES.set(v, size);
+  return size;
+}
+
+/**
+ * Charges converting `v` to a string or a number, before it happens: an array
+ * becomes text by joining everything it holds, so it costs its logical size.
+ * Other values convert in constant time.
+ */
+function chargeCoercion(budget: Budget, v: Value): void {
+  if (v !== null && typeof v === 'object') spend(budget, logicalSize(v));
+}
+
 /** Spends one step and `size` items or characters; past the budget the drawing is refused. */
 export function spend(budget: Budget, size = 0): void {
   budget.steps -= 1;
@@ -426,7 +465,39 @@ const BINARY: Record<string, number> = {
  * JavaScript's grammar and calls the next tighter level for its operands.
  */
 export function parseExpr(src: string): Node {
-  const toks = tokenize(src);
+  if (++nesting > MAX_NESTING) {
+    nesting--;
+    throw new ExprError('The expression is nested too deeply');
+  }
+  try {
+    return parseTokens(tokenize(src));
+  } finally {
+    nesting--;
+  }
+}
+
+/**
+ * How deeply the expression being parsed is nested right now: brackets,
+ * operators and template literals inside each other. Shared by the nested
+ * `parseExpr` calls a template literal makes, and back to 0 once a parse ends.
+ */
+let nesting = 0;
+
+/** Runs `read` one nesting level deeper, refusing past `MAX_NESTING`. */
+function deeper<T>(read: () => T): T {
+  if (++nesting > MAX_NESTING) {
+    nesting--;
+    throw new ExprError('The expression is nested too deeply');
+  }
+  try {
+    return read();
+  } finally {
+    nesting--;
+  }
+}
+
+/** The syntax tree of an expression's tokens (see `parseExpr`). */
+function parseTokens(toks: Token[]): Node {
   /** Index of the next token to read. */
   let k = 0;
   /** The token `offset` places ahead, without reading it. */
@@ -445,7 +516,7 @@ export function parseExpr(src: string): Node {
   };
 
   /** Any expression: an arrow function, or else a ternary and everything below it. */
-  const expression = (): Node => tryArrow() ?? ternary();
+  const expression = (): Node => deeper(() => tryArrow() ?? ternary());
 
   /**
    * An arrow function, `x => …` or `(a, b) => …`, or null with nothing read
@@ -515,6 +586,11 @@ export function parseExpr(src: string): Node {
 
   /** A prefix operator (`-x`, `+x`, `!x`, `typeof x`) or, without one, a postfix expression. */
   function unary(): Node {
+    return deeper(unaryAt);
+  }
+
+  /** `unary` at the current nesting level. */
+  function unaryAt(): Node {
     const tok = peek();
     if (tok.t === 'p' && (tok.v === '-' || tok.v === '+' || tok.v === '!')) {
       next();
@@ -696,14 +772,38 @@ function spreadable(v: Value, budget: Budget): Value[] {
 }
 
 /**
+ * What a native call may walk or build, charged before it runs: everything
+ * its receiver and its arguments stand for (`logicalSize`), so `flat`,
+ * `JSON.stringify` or `join` over a large value is refused before it starts,
+ * not after. `join` is the one allowed method whose result can be far larger
+ * than what it walks (every item gets the separator), so it is charged its
+ * items times the separator's length as well.
+ */
+function callCost(fn: Value, self: Value, args: Value[]): number {
+  let size = logicalSize(self);
+  for (const arg of args) size += logicalSize(arg);
+  if (fn === Array.prototype.join && Array.isArray(self)) {
+    const sep = args[0];
+    // A separator that is not a string becomes one; a number is at most 24 characters.
+    const sepLength =
+      sep === undefined ? 1 : typeof sep === 'string' ? sep.length : 24 * logicalSize(sep);
+    size += self.length * sepLength;
+  }
+  return size;
+}
+
+/**
  * Calls a function an expression reached: an allowed method, a safe global or
- * an arrow function. An error it raises (a RangeError from `(5).toFixed(200)`,
- * a TypeError from `[].reduce(f)`) becomes an `ExprError`, so it costs only
- * this drawing; an array or string it returns is charged to the budget.
+ * an arrow function. What it may walk is charged first (`callCost`). An error
+ * it raises (a RangeError from `(5).toFixed(200)`, a TypeError from
+ * `[].reduce(f)`) becomes an `ExprError`, so it costs only this drawing; a
+ * string it returns is charged by its length and an array or object by
+ * everything it stands for (`logicalSize`).
  */
 function callNative(fn: Value, self: Value, args: Value[], budget: Budget): Value {
   if (typeof fn !== 'function') throw new ExprError('Not a function');
   if (fn === Function) throw new ExprError('Blocked function');
+  spend(budget, callCost(fn, self, args));
   let result: Value;
   try {
     result = (fn as (...a: Value[]) => Value).apply(self, args);
@@ -711,7 +811,8 @@ function callNative(fn: Value, self: Value, args: Value[], budget: Budget): Valu
     if (error instanceof ExprError) throw error;
     throw new ExprError(error instanceof Error ? error.message : 'A function failed');
   }
-  if (typeof result === 'string' || Array.isArray(result)) spend(budget, result.length);
+  if (typeof result === 'string') spend(budget, result.length);
+  else if (result !== null && typeof result === 'object') spend(budget, logicalSize(result));
   return result;
 }
 
@@ -813,23 +914,30 @@ function evaluate(node: Node, scope: Scope, budget: Budget): Value {
     case 'tpl': {
       const text = node.quasis.reduce((s, q, i) => {
         const e = node.exprs[i];
-        return s + q + (e ? String(evaluate(e, scope, budget)) : '');
+        if (!e) return s + q;
+        const v = evaluate(e, scope, budget);
+        chargeCoercion(budget, v);
+        return s + q + String(v);
       }, '');
       spend(budget, text.length);
       return text;
     }
-    case 'array':
-      return node.items.flatMap((it) =>
+    case 'array': {
+      const items = node.items.flatMap((it) =>
         it.type === 'spread'
           ? spreadable(evaluate(it.arg, scope, budget), budget)
           : [evaluate(it, scope, budget)],
       );
+      spend(budget, logicalSize(items));
+      return items;
+    }
     case 'object': {
       const o: Scope = {};
       for (const [key, v] of node.props) {
         if (BLOCKED.has(key)) throw new ExprError(`Blocked key ${key}`);
         o[key] = evaluate(v, scope, budget);
       }
+      spend(budget, logicalSize(o));
       return o;
     }
     case 'spread':
@@ -838,6 +946,7 @@ function evaluate(node: Node, scope: Scope, budget: Budget): Value {
       if (node.op === 'typeof' && node.arg.type === 'id' && !known(node.arg.name, scope))
         return 'undefined';
       const v = evaluate(node.arg, scope, budget);
+      if (node.op === '-' || node.op === '+') chargeCoercion(budget, v);
       if (node.op === '-') return -toNum(v);
       if (node.op === '+') return +toNum(v);
       if (node.op === '!') return !v;
@@ -850,11 +959,14 @@ function evaluate(node: Node, scope: Scope, budget: Budget): Value {
         return evaluate(node.left, scope, budget) || evaluate(node.right, scope, budget);
       if (node.op === '??')
         return evaluate(node.left, scope, budget) ?? evaluate(node.right, scope, budget);
-      const v = binaryOp(
-        node.op,
-        evaluate(node.left, scope, budget),
-        evaluate(node.right, scope, budget),
-      );
+      const left = evaluate(node.left, scope, budget);
+      const right = evaluate(node.right, scope, budget);
+      // `===` and `!==` compare without converting; every other operator may turn an array into text.
+      if (node.op !== '===' && node.op !== '!==') {
+        chargeCoercion(budget, left);
+        chargeCoercion(budget, right);
+      }
+      const v = binaryOp(node.op, left, right);
       if (typeof v === 'string') spend(budget, v.length);
       return v;
     }

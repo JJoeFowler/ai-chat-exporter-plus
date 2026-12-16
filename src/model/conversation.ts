@@ -136,4 +136,11 @@ export interface ConversationOptions {
   artifactVersions: 'latest' | 'all';
   /** ChatGPT drawings: the chat page's own colours (the default), or always light or dark. */
   drawingColors?: 'chat' | 'light' | 'dark';
+  /**
+   * Whether ChatGPT's drawings are drawn and its search pictures read on the
+   * chat page, ready to be saved (the default). Off for a read that saves no
+   * files (copying, the message outline, an export without files), which then
+   * costs no drawing or download.
+   */
+  prepareVisualFiles?: boolean;
 }

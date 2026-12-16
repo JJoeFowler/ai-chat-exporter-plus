@@ -174,7 +174,16 @@ describe('genui visuals in a reply', () => {
     // Assert: a link in its place, and the visual holds the markup exactly as written.
     expect(out.trim()).toBe('![Diagram 1](cc-attachment:m:1)');
     expect(visuals).toEqual([
-      { key: 'm:1', visual: { kind: 'drawing', svg: markup, sourceOnly: true, alt: 'Diagram 1' } },
+      {
+        key: 'm:1',
+        visual: {
+          kind: 'drawing',
+          svg: markup,
+          source: markup,
+          sourceOnly: true,
+          alt: 'Diagram 1',
+        },
+      },
     ]);
   });
 
@@ -220,14 +229,17 @@ describe('genui visuals in a reply', () => {
         [
           {
             kind: 'picture',
-            url: 'https://images.openai.com/x',
-            original: 'https://e.org/p.GIF',
-            alt: 'A ruler',
-            extension: 'gif',
+            refs: [],
+            picture: {
+              kind: 'picture',
+              url: 'https://images.openai.com/x',
+              original: 'https://e.org/p.GIF',
+              alt: 'A ruler',
+              extension: 'gif',
+            },
           },
         ],
       ],
-      links: [],
     });
   });
 
@@ -253,8 +265,8 @@ describe('genui visuals in a reply', () => {
     const fromOdd = genuiPictures(oddReply.metadata.model_dil_v2);
 
     // Assert: nothing, and no error.
-    expect(fromPlain).toEqual({ groups: [], links: [] });
-    expect(fromOdd).toEqual({ groups: [], links: [] });
+    expect(fromPlain).toEqual({ groups: [] });
+    expect(fromOdd).toEqual({ groups: [] });
   });
 });
 
@@ -301,7 +313,11 @@ describe('ChatgptAdapter.getConversation: generative UI', () => {
     const c = await gpt.getConversation(GENUI);
 
     // Assert: the picture keeps OpenAI's URL as its source.
-    expect(c.messages[3]?.attachments[0]?.source).toEqual({ kind: 'url', url: PICTURE });
+    expect(c.messages[3]?.attachments[0]?.source).toEqual({
+      kind: 'url',
+      url: PICTURE,
+      restricted: true,
+    });
   });
 
   const adapter = () => {
@@ -334,10 +350,12 @@ describe('ChatgptAdapter.getConversation: generative UI', () => {
       mime: 'text/plain',
     });
     expect(drawing?.source).toMatchObject({ kind: 'text', mime: 'text/plain' });
+    // The source exactly as the reply wrote it: the template, not the expanded SVG.
     const svg = drawing?.source?.kind === 'text' ? drawing.source.text : '';
-    expect(svg).toContain('<rect x="45" y="10" width="30" height="20" fill="#2563EB"');
-    expect(svg).toContain('stroke-width="2"');
-    expect(svg).toContain('>middle</text>');
+    expect(svg).toMatch(/^<svg viewBox="0 0 120 60" width="100%">/);
+    expect(svg).toContain('{#each [0,1,2] as i}');
+    expect(svg).toContain('strokeWidth="2"');
+    expect(svg).toMatch(/<\/svg>$/);
 
     // Assert: the picture replaces its component tag and is fetched from OpenAI's copy.
     expect(text(pictureReply)).toMatch(

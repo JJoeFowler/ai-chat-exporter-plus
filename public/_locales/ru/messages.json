@@ -1060,6 +1060,15 @@
       }
     }
   },
+  "failPictureAccess": {
+    "message": "разрешите images.openai.com в настройках, чтобы сохранить эту картинку"
+  },
+  "failPictureTooLarge": {
+    "message": "картинка больше 10 МБ"
+  },
+  "failNotPicture": {
+    "message": "images.openai.com вернул не картинку"
+  },
   "mdOtherBranches": {
     "message": "Другие ветки"
   },

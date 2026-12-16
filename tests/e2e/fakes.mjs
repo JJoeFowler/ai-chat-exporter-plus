@@ -23,7 +23,8 @@ const html = (res, title, cookie) => {
  * with archive and projects, conversations, signed file links (a new signature
  * each time), sandbox files. `content(fid, req, res, url)` may take over a file
  * download (return true) to drop or refuse it. `pictures` serves images.openai.com:
- * by path, the bytes and whether the chat page may read them (CORS).
+ * by path, the bytes, whether the chat page may read them (CORS) and their
+ * Content-Type (`type`, image/png when not given).
  */
 export function fakeChatgpt({
   chats = {},
@@ -44,7 +45,7 @@ export function fakeChatgpt({
         return res.end();
       }
       res.writeHead(200, {
-        'content-type': 'image/png',
+        'content-type': picture.type ?? 'image/png',
         ...(picture.cors ? { 'access-control-allow-origin': '*' } : {}),
       });
       return res.end(picture.bytes);

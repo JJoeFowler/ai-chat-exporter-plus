@@ -91,15 +91,52 @@ export function drawingSize(svg: Element): PngSize {
   };
 }
 
+/** CSS pixels per unit for the absolute lengths SVG allows; a bare number is in pixels already. */
+const PX_PER_UNIT: Record<string, number> = {
+  '': 1,
+  px: 1,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  q: 96 / 101.6,
+  pt: 96 / 72,
+  pc: 16,
+};
+
+/** A length with an absolute unit, `300`, `300px` or `10cm`: the number and the unit. */
+const LENGTH = /^\s*([+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]*)\s*$/i;
+
+/** A length in CSS pixels, or null when it is missing, relative (`%`, `em`) or not positive. */
+function pixels(v: string | null): number | null {
+  const m = LENGTH.exec(v ?? '');
+  const per = PX_PER_UNIT[(m?.[2] ?? '').toLowerCase()];
+  const value = Number(m?.[1]) * (per ?? Number.NaN);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * The viewport the drawing asks for with its own width and height, in CSS
+ * pixels, when both are absolute lengths (`300`, `300px`, `10cm`); null when
+ * either is missing or relative. A browser draws the drawing into this box
+ * and fits the viewBox inside it by `preserveAspectRatio`, so the PNG keeps
+ * its shape and the viewBox and `preserveAspectRatio` stay as they are.
+ */
+export function explicitSize(svg: Element): PngSize | null {
+  const width = pixels(svg.getAttribute('width'));
+  const height = pixels(svg.getAttribute('height'));
+  return width && height ? { width, height } : null;
+}
+
 /**
  * A PNG of `svgText` as a `data:` URL, on the `colors` background, with the
  * default ink that `toValidSvg` supplied swapped for `colors.ink` (a colour the
  * drawing chose itself is kept). Throws when the SVG does not parse or load.
  *
- * The drawing is given an explicit width and height at the PNG's size, so the
- * browser draws it at full resolution rather than scaling up a small bitmap,
- * and a viewBox from its own size if it had none, so it scales instead of
- * being cropped. It is loaded from a `data:` URL, not a blob URL, so it never
+ * The PNG has the shape of the drawing's own viewport (`explicitSize`) when
+ * it gives one, else of its viewBox. The drawing is given an explicit width
+ * and height at the PNG's size, so the browser draws it at full resolution
+ * rather than scaling up a small bitmap, and a viewBox from its own size if it
+ * had none, so it scales instead of being cropped. It is loaded from a `data:` URL, not a blob URL, so it never
  * leaves the page's own origin and the canvas stays readable.
  */
 export async function svgToPngDataUrl(
@@ -112,7 +149,7 @@ export async function svgToPngDataUrl(
   if (root.nodeName.toLowerCase() !== 'svg' || doc.getElementsByTagName('parsererror').length) {
     throw new Error('The drawing is not valid SVG');
   }
-  const natural = drawingSize(root);
+  const natural = explicitSize(root) ?? drawingSize(root);
   const size = pngSize(natural.width, natural.height, longEdge);
   if (!root.getAttribute('viewBox') && natural.width && natural.height) {
     root.setAttribute('viewBox', `0 0 ${natural.width} ${natural.height}`);

@@ -1060,6 +1060,15 @@
       }
     }
   },
+  "failPictureAccess": {
+    "message": "allow images.openai.com in the options to save this picture"
+  },
+  "failPictureTooLarge": {
+    "message": "the picture is larger than 10 MB"
+  },
+  "failNotPicture": {
+    "message": "images.openai.com did not return a picture"
+  },
   "mdOtherBranches": {
     "message": "Other branches"
   },

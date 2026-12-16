@@ -109,12 +109,23 @@ const contentReferenceSchema = z.looseObject({
 /**
  * A picture an image search put in a generative-UI reply (seen 2026-12-15):
  * `content_url` is OpenAI's copy, `original_content_url` the picture on its
- * own site, `url` the page it was found on.
+ * own site, `url` the page it was found on. `refs` names the search result it
+ * is, `{ turn_index: 773278, ref_type: "image", ref_index: 0 }`, which the
+ * reply's image tag spells `<AsyncImage ref="turn773278image0" …/>`.
  */
 const genuiPictureSchema = z.looseObject({
   content_url: optionalText,
   original_content_url: optionalText,
   title: optionalText,
+  refs: list(
+    z
+      .looseObject({
+        turn_index: optionalNumber,
+        ref_type: optionalText,
+        ref_index: optionalNumber,
+      })
+      .catch({ turn_index: null, ref_type: null, ref_index: null }),
+  ),
 });
 
 /**

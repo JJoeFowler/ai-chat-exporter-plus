@@ -30,7 +30,7 @@ export type FileRef =
    * and saved as a PNG; or, when `sourceOnly`, its markup as the reply had it,
    * saved as inert text because its template could not be run.
    */
-  | { kind: 'drawing'; svg: string; sourceOnly?: true }
+  | { kind: 'drawing'; svg: string; source: string; sourceOnly?: true }
   /** A picture from an image search: OpenAI's copy, and the original on its own site. */
   | { kind: 'picture'; url: string; original: string | null };
 
@@ -369,6 +369,7 @@ class Builder {
         this.files.set(key, {
           kind: 'drawing',
           svg: visual.svg,
+          source: visual.source,
           ...(visual.sourceOnly ? { sourceOnly: true as const } : {}),
         });
       } else {
