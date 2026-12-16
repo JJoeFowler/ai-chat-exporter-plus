@@ -145,7 +145,7 @@ function renderBlocks(blocks: Block[], o: RenderOptions): string[] {
   for (const block of blocks) {
     switch (block.type) {
       case 'text':
-        parts.push(closeFences(block.markdown.replace(/\s+$/, '')));
+        parts.push(closeFences(placeInlineFiles(block.markdown, o).replace(/\s+$/, '')));
         break;
       case 'thinking':
         if (o.includeThinking) {
@@ -186,7 +186,25 @@ function fileLink(name: string, path: string, o: RenderOptions): string {
   return `${image ? '!' : ''}[${escapeLinkText(name)}](${linkTarget(path)})`;
 }
 
+/** `![alt](cc-attachment:<id>)`: an attachment shown in the text where it appeared. */
+const INLINE_FILE = /!\[((?:\\.|[^\]\\])*)\]\(cc-attachment:([^)\s]+)\)/g;
+
+/**
+ * Inline attachments linked to the saved files. One that was not saved leaves
+ * its description in italics; the list after the message says why.
+ */
+function placeInlineFiles(markdown: string, o: RenderOptions): string {
+  return markdown.replace(INLINE_FILE, (_m, alt: string, id: string) => {
+    const path = o.attachmentPaths?.get(id);
+    if (!path) return alt ? `*[${alt.replace(/\\([\\[\]])/g, '$1')}]*` : '';
+    if (o.obsidian?.wiki) return `![[${path}]]`;
+    return `![${alt}](${linkTarget(path)})`;
+  });
+}
+
 function renderAttachments(attachments: Attachment[], o: RenderOptions): string | null {
+  // An inline attachment is in the text already; listed only when it failed.
+  attachments = attachments.filter((a) => !a.inline || !o.attachmentPaths?.has(a.id));
   if (!attachments.length) return null;
   const lines = attachments.map((a) => {
     const path = o.attachmentPaths?.get(a.id);

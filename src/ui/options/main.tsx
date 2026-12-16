@@ -15,6 +15,7 @@ import {
 import { originPattern } from '../../obsidian/rest';
 import { parseVaultRules, type VaultRules } from '../../obsidian/vault';
 import { errorText } from '../../shared/error-text';
+import { hasPictureAccess, requestPictureAccess } from '../../shared/optional-hosts';
 import { openShortcutSettings, useShortcut } from '../common';
 import '../styles.css';
 import './options.css';
@@ -346,6 +347,41 @@ function ObsidianRestOptions({
   );
 }
 
+/**
+ * Access to images.openai.com, where ChatGPT keeps the pictures an image search
+ * put in a reply. It is an optional host (shared/optional-hosts.ts), so an update
+ * never turns the extension off for it; it is asked for here because Chrome
+ * shows its dialog only from a click on an extension page.
+ */
+function ChatgptPictureAccess() {
+  const [access, setAccess] = useState<'unknown' | 'allowed' | 'not-allowed' | 'refused'>(
+    'unknown',
+  );
+  useEffect(() => {
+    void hasPictureAccess().then((allowed) => setAccess(allowed ? 'allowed' : 'not-allowed'));
+  }, []);
+  const allow = async () => {
+    const allowed = await requestPictureAccess().catch(() => false);
+    setAccess(allowed ? 'allowed' : 'refused');
+  };
+  return (
+    <div class="field">
+      <span>{t('optionsChatgptPictures')}</span>
+      {access === 'allowed' ? (
+        <p class="ok">{t('optionsChatgptPicturesAllowed')}</p>
+      ) : (
+        <p>
+          <button type="button" disabled={access === 'unknown'} onClick={() => void allow()}>
+            {t('optionsChatgptPicturesAllow')}
+          </button>
+        </p>
+      )}
+      {access === 'refused' && <p class="error">{t('optionsChatgptPicturesRefused')}</p>}
+      <small class="hint">{t('optionsChatgptPicturesHint')}</small>
+    </div>
+  );
+}
+
 function Section({ title, children }: { title: string; children: ComponentChildren }) {
   return (
     <section>
@@ -496,6 +532,7 @@ function Options() {
             ['all', t('optionsClaudeBranchesAll')],
           ]}
         />
+        <ChatgptPictureAccess />
       </Section>
 
       <Section title={t('optionsSectionBulk')}>

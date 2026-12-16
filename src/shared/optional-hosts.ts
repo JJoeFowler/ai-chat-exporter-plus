@@ -14,6 +14,26 @@ export const OPTIONAL_HOSTS: Partial<Record<Platform, readonly string[]>> = {
 };
 
 /**
+ * Where ChatGPT keeps its copies of the pictures an image search put in a reply.
+ * Optional for the same reason as the platforms above: a required host added in
+ * an update would turn the extension off until each user accepts it. Asked for
+ * from the options page. Without it a picture is still saved whenever
+ * images.openai.com lets the chat page read it (adapters/chatgpt/adapter.ts),
+ * and always into Downloads, which needs no host access.
+ */
+export const PICTURE_HOSTS: readonly string[] = ['https://images.openai.com/*'];
+
+/** Whether the extension may fetch ChatGPT's search pictures from images.openai.com. */
+export async function hasPictureAccess(): Promise<boolean> {
+  return chrome.permissions.contains({ origins: [...PICTURE_HOSTS] });
+}
+
+/** Asks for images.openai.com. Chrome shows its dialog only from a click on an extension page. */
+export async function requestPictureAccess(): Promise<boolean> {
+  return chrome.permissions.request({ origins: [...PICTURE_HOSTS] });
+}
+
+/**
  * Where Obsidian's Local REST API plugin listens: this computer, on any port (a
  * match pattern has none). Asked for from the options page, for the address typed there.
  */

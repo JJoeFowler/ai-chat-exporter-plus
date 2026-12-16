@@ -109,6 +109,11 @@ export interface Attachment {
   note?: AttachmentNote;
   /** Why the platform does not provide it, in the platform's words. */
   unavailableReason?: string;
+  /**
+   * Shown in the message's text where it appeared, through an
+   * `![alt](cc-attachment:<id>)` link, rather than in the list of files after it.
+   */
+  inline?: true;
 }
 
 /**

@@ -106,6 +106,48 @@ const contentReferenceSchema = z.looseObject({
   items: list(z.looseObject({ title: text, url: text, attribution: optionalText })),
 });
 
+/**
+ * A picture an image search put in a generative-UI reply (seen 2026-12-15):
+ * `content_url` is OpenAI's copy, `original_content_url` the picture on its
+ * own site, `url` the page it was found on.
+ */
+const genuiPictureSchema = z.looseObject({
+  content_url: optionalText,
+  original_content_url: optionalText,
+  title: optionalText,
+});
+
+/**
+ * What a generative-UI reply's components resolved to. Only the pictures are
+ * read; a result of another shape, or none, falls back to empty.
+ */
+const genuiSchema = z.looseObject({
+  appData: z
+    .looseObject({
+      opGenui: z
+        .looseObject({
+          componentResults: z
+            .record(
+              z.string(),
+              z
+                .looseObject({
+                  state: z
+                    .looseObject({ images: list(genuiPictureSchema) })
+                    .nullish()
+                    .catch(null),
+                })
+                .catch({ state: null }),
+            )
+            .nullish()
+            .catch(null),
+        })
+        .nullish()
+        .catch(null),
+    })
+    .nullish()
+    .catch(null),
+});
+
 const metadataSchema = z.looseObject({
   attachments: list(attachmentSchema),
   model_slug: optionalText,
@@ -116,6 +158,8 @@ const metadataSchema = z.looseObject({
   image_gen_title: optionalText,
   /** On a `reasoning_recap` ("Worked for 10s"): how long the model thought. */
   finished_duration_sec: z.number().nullish().catch(null),
+  /** A generative-UI reply: the pictures its image search found (genui/visuals.ts). */
+  model_dil_v2: genuiSchema.nullish().catch(null),
 });
 
 export const messageSchema = z.looseObject({
@@ -165,3 +209,4 @@ export type RawMetadata = RawMessage['metadata'];
 export type RawSearchEntry = z.infer<typeof searchEntrySchema>;
 export type RawWritingBlock = z.infer<typeof writingBlockSchema>;
 export type RawContentReference = z.infer<typeof contentReferenceSchema>;
+export type RawGenui = z.infer<typeof genuiSchema>;

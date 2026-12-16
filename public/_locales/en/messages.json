@@ -1880,6 +1880,21 @@
   "optionsClaudeBranchesAll": {
     "message": "All branches"
   },
+  "optionsChatgptPictures": {
+    "message": "Pictures from ChatGPT image searches"
+  },
+  "optionsChatgptPicturesHint": {
+    "message": "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself; allowing access here also saves them into a ZIP or a folder you chose when it cannot. Without it they still go into Downloads."
+  },
+  "optionsChatgptPicturesAllow": {
+    "message": "Allow images.openai.com"
+  },
+  "optionsChatgptPicturesAllowed": {
+    "message": "Allowed: pictures from ChatGPT image searches are saved everywhere."
+  },
+  "optionsChatgptPicturesRefused": {
+    "message": "Chrome gave no access to images.openai.com."
+  },
   "optionsSectionShortcut": {
     "message": "Keyboard shortcut"
   },

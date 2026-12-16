@@ -1,0 +1,163 @@
+{
+  "title": "Drawing and Picture Test",
+  "create_time": 1792100000.0,
+  "update_time": 1792100100.0,
+  "moderation_results": [],
+  "conversation_id": "00000000-0000-4000-8000-000000000060",
+  "gizmo_id": null,
+  "is_archived": false,
+  "current_node": "00000000-0000-4000-8000-000000000064",
+  "mapping": {
+    "client-created-root": {
+      "id": "client-created-root",
+      "message": null,
+      "parent": null,
+      "children": [
+        "00000000-0000-4000-8000-000000000061"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000061": {
+      "id": "00000000-0000-4000-8000-000000000061",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000061",
+        "author": {
+          "role": "user",
+          "name": null,
+          "metadata": {}
+        },
+        "create_time": 1792100097,
+        "update_time": null,
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "AI Chat Exporter drawing test. Draw a bar split into three equal parts."
+          ]
+        },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "weight": 1.0,
+        "metadata": {},
+        "recipient": "all",
+        "channel": null
+      },
+      "parent": "client-created-root",
+      "children": [
+        "00000000-0000-4000-8000-000000000062"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000062": {
+      "id": "00000000-0000-4000-8000-000000000062",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000062",
+        "author": {
+          "role": "assistant",
+          "name": null,
+          "metadata": {}
+        },
+        "create_time": 1792100098,
+        "update_time": null,
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "Here it is.\n\n<box gap={2}>\n  <svg viewBox=\"0 0 120 60\" width=\"100%\">\n    {#each [0,1,2] as i}\n      <rect x={10+i*35} y=\"10\" width=\"30\" height=\"20\" fill={i===1 ? \"#2563EB\" : \"none\"} stroke=\"currentColor\" strokeWidth=\"2\"/>\n    {/each}\n    <text x=\"60\" y=\"50\" textAnchor=\"middle\" fontSize=\"10\">{[\"first\",\"middle\",\"last\"][1]}</text>\n  </svg>\n  <caption>Three equal parts, the middle one filled.</caption>\n</box>\n\nEach part is a third."
+          ]
+        },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "weight": 1.0,
+        "metadata": {
+          "model_slug": "gpt-6",
+          "model_dil_v2": {
+            "fallbackMarkdown": "Here it is.\n\nEach part is a third."
+          }
+        },
+        "recipient": "all",
+        "channel": null
+      },
+      "parent": "00000000-0000-4000-8000-000000000061",
+      "children": [
+        "00000000-0000-4000-8000-000000000063"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000063": {
+      "id": "00000000-0000-4000-8000-000000000063",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000063",
+        "author": {
+          "role": "user",
+          "name": null,
+          "metadata": {}
+        },
+        "create_time": 1792100099,
+        "update_time": null,
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "Show me a photo of a ruler."
+          ]
+        },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "weight": 1.0,
+        "metadata": {},
+        "recipient": "all",
+        "channel": null
+      },
+      "parent": "00000000-0000-4000-8000-000000000062",
+      "children": [
+        "00000000-0000-4000-8000-000000000064"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000064": {
+      "id": "00000000-0000-4000-8000-000000000064",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000064",
+        "author": {
+          "role": "assistant",
+          "name": null,
+          "metadata": {}
+        },
+        "create_time": 1792100100,
+        "update_time": null,
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "A ruler of the kind you mean:\n\n<box gap={1}>\n  <AsyncImage index={0} />\n</box>\n\nIts marks are evenly spaced."
+          ]
+        },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "weight": 1.0,
+        "metadata": {
+          "model_slug": "gpt-6",
+          "model_dil_v2": {
+            "appData": {
+              "opGenui": {
+                "componentResults": {
+                  "00000000-0000-4000-8000-000000000065": {
+                    "state": {
+                      "images": [
+                        {
+                          "url": "https://example.org/ruler.html",
+                          "content_url": "https://images.openai.com/static-rsc-4/test-ruler?purpose=fullsize",
+                          "thumbnail_url": "https://images.openai.com/static-rsc-4/test-ruler-thumb?purpose=inline",
+                          "original_content_url": "https://example.org/images/ruler.gif",
+                          "title": "A wooden ruler marked in centimetres",
+                          "save_target": "image"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "recipient": "all",
+        "channel": null
+      },
+      "parent": "00000000-0000-4000-8000-000000000063",
+      "children": []
+    }
+  }
+}

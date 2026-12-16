@@ -17,7 +17,7 @@ It reads them through your existing session on that service, with the same reque
 
 - **Only to your computer.** Notes and files are saved into your Downloads folder, into a folder you choose, into a .zip archive there, or, if you set it up, into your Obsidian vault through Obsidian's Local REST API plugin running on your computer. With **Copy**, the note goes to your clipboard.
 - **Nowhere else.** The extension has no server. It does not send your conversations, files, account details or anything about how you use it to the developer or to anyone else. There is no analytics, tracking or advertising.
-- The extension talks only to the services above, their file hosts (lh3.googleusercontent.com, lh3.google.com, contribution.usercontent.google.com, assets.grok.com, files.deepseeksvc.com, cdn.qwenlm.ai) and Gemini's script hosts (www.gstatic.com, gemini.gstatic.com, read as text only), all listed in its permissions. If you set up the Local REST API plugin, it also talks to the address you type for it, which must be on your own computer (127.0.0.1 or localhost).
+- The extension talks only to the services above, their file hosts (lh3.googleusercontent.com, lh3.google.com, contribution.usercontent.google.com, assets.grok.com, files.deepseeksvc.com, cdn.qwenlm.ai, and images.openai.com for the pictures a ChatGPT image search put in a reply) and Gemini's script hosts (www.gstatic.com, gemini.gstatic.com, read as text only), all listed in its permissions. If you set up the Local REST API plugin, it also talks to the address you type for it, which must be on your own computer (127.0.0.1 or localhost).
 
 ## What the extension stores in Chrome
 
