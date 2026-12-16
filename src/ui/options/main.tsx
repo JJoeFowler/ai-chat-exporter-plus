@@ -48,7 +48,12 @@ function Check(props: {
 
 function Select<
   K extends
-    'toolCallDetail' | 'claudeBranches' | 'artifactVersions' | 'onFolderExists' | 'writeReport',
+    | 'toolCallDetail'
+    | 'claudeBranches'
+    | 'artifactVersions'
+    | 'drawingColors'
+    | 'onFolderExists'
+    | 'writeReport',
 >(props: {
   settings: Settings;
   name: K;
@@ -354,13 +359,26 @@ function ObsidianRestOptions({
  * shows its dialog only from a click on an extension page.
  */
 function ChatgptPictureAccess() {
-  const [access, setAccess] = useState<'unknown' | 'allowed' | 'not-allowed' | 'refused'>(
-    'unknown',
-  );
+  const [access, setAccess] = useState<
+    'unknown' | 'checking' | 'allowed' | 'not-allowed' | 'refused'
+  >('unknown');
   useEffect(() => {
-    void hasPictureAccess().then((allowed) => setAccess(allowed ? 'allowed' : 'not-allowed'));
+    // Checked again whenever any permission changes, so a revocation in the browser shows here.
+    const check = () =>
+      void hasPictureAccess().then(
+        (allowed) => setAccess(allowed ? 'allowed' : 'not-allowed'),
+        () => setAccess('not-allowed'),
+      );
+    check();
+    chrome.permissions.onAdded.addListener(check);
+    chrome.permissions.onRemoved.addListener(check);
+    return () => {
+      chrome.permissions.onAdded.removeListener(check);
+      chrome.permissions.onRemoved.removeListener(check);
+    };
   }, []);
   const allow = async () => {
+    setAccess('checking');
     const allowed = await requestPictureAccess().catch(() => false);
     setAccess(allowed ? 'allowed' : 'refused');
   };
@@ -371,7 +389,11 @@ function ChatgptPictureAccess() {
         <p class="ok">{t('optionsChatgptPicturesAllowed')}</p>
       ) : (
         <p>
-          <button type="button" disabled={access === 'unknown'} onClick={() => void allow()}>
+          <button
+            type="button"
+            disabled={access === 'unknown' || access === 'checking'}
+            onClick={() => void allow()}
+          >
             {t('optionsChatgptPicturesAllow')}
           </button>
         </p>
@@ -530,6 +552,16 @@ function Options() {
           options={[
             ['active', t('optionsClaudeBranchesActive')],
             ['all', t('optionsClaudeBranchesAll')],
+          ]}
+        />
+        <Select
+          {...common}
+          name="drawingColors"
+          label={t('optionsDrawingColors')}
+          options={[
+            ['chat', t('optionsDrawingColorsChat')],
+            ['light', t('optionsDrawingColorsLight')],
+            ['dark', t('optionsDrawingColorsDark')],
           ]}
         />
         <ChatgptPictureAccess />

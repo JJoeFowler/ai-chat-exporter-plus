@@ -1884,7 +1884,19 @@
     "message": "Pictures from ChatGPT image searches"
   },
   "optionsChatgptPicturesHint": {
-    "message": "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself; allowing access here also saves them into a ZIP or a folder you chose when it cannot. Without it they still go into Downloads."
+    "message": "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself. When it cannot, a picture is saved only if access is allowed here, whatever the destination: an export with files into Downloads is a ZIP too."
+  },
+  "optionsDrawingColors": {
+    "message": "Colours of ChatGPT drawings"
+  },
+  "optionsDrawingColorsChat": {
+    "message": "As in the chat"
+  },
+  "optionsDrawingColorsLight": {
+    "message": "Light"
+  },
+  "optionsDrawingColorsDark": {
+    "message": "Dark"
   },
   "optionsChatgptPicturesAllow": {
     "message": "Allow images.openai.com"

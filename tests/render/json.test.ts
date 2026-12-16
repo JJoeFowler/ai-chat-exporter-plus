@@ -84,3 +84,48 @@ describe('renderJson', () => {
     expect(doc.conversation.branches).toEqual([]);
   });
 });
+
+describe('renderJson: inline attachments', () => {
+  // JSON copied the text as it was, and its attachment list has no ids, so a
+  // reader could not tell which saved file a placeholder meant.
+  it('links a saved inline drawing in the text by its saved path, as the Markdown note does', () => {
+    // Arrange: a reply with a drawing saved under files/.
+    const withDrawing: Conversation = {
+      ...chat,
+      messages: [
+        {
+          id: 'd1',
+          role: 'assistant',
+          createdAt: '2026-10-13T07:42:00Z',
+          blocks: [{ type: 'text', markdown: 'See ![Parts](cc-attachment:d1:visual:1) here.' }],
+          attachments: [
+            {
+              id: 'd1:visual:1',
+              name: 'diagram-01.png',
+              origin: 'image',
+              source: null,
+              inline: true,
+            },
+          ],
+        },
+      ],
+    };
+    const options = {
+      includeThinking: false,
+      includeToolCalls: true,
+      includeBranches: false,
+      exportedAt: new Date('2026-10-21T09:00:00Z'),
+      attachmentPaths: new Map([['d1:visual:1', 'files/diagram-01.png']]),
+    };
+
+    // Act: render the JSON note.
+    const doc = JSON.parse(renderJson(withDrawing, options)) as {
+      conversation: { messages: { blocks: { markdown: string }[] }[] };
+    };
+
+    // Assert: the text names the saved file, with no internal placeholder left.
+    expect(doc.conversation.messages[0]?.blocks[0]?.markdown).toBe(
+      'See ![Parts](files/diagram-01.png) here.',
+    );
+  });
+});

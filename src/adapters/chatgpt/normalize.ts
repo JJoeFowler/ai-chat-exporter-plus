@@ -25,8 +25,12 @@ export type FileRef =
   | { kind: 'file'; fileId: string }
   /** A file made by code, linked as `sandbox:<path>` from the message `messageId`. */
   | { kind: 'sandbox'; messageId: string; path: string }
-  /** A drawing the reply wrote as generative-UI markup, already made plain SVG; saved as a PNG. */
-  | { kind: 'drawing'; svg: string }
+  /**
+   * A drawing the reply wrote as generative-UI markup, already made plain SVG
+   * and saved as a PNG; or, when `sourceOnly`, its markup as the reply had it,
+   * saved as inert text because its template could not be run.
+   */
+  | { kind: 'drawing'; svg: string; sourceOnly?: true }
   /** A picture from an image search: OpenAI's copy, and the original on its own site. */
   | { kind: 'picture'; url: string; original: string | null };
 
@@ -362,7 +366,11 @@ class Builder {
           source: null,
           inline: true,
         });
-        this.files.set(key, { kind: 'drawing', svg: visual.svg });
+        this.files.set(key, {
+          kind: 'drawing',
+          svg: visual.svg,
+          ...(visual.sourceOnly ? { sourceOnly: true as const } : {}),
+        });
       } else {
         attachments.push({
           id: key,

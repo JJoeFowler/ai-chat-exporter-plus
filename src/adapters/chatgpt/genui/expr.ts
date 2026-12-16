@@ -5,13 +5,19 @@
  * `{arr.map((v,i) => v*i)}` (seen 2026-12-15).
  *
  * It never calls `eval` or `new Function`, which the extension's content
- * security policy forbids. Only the scope, a few safe globals and their own
- * methods can be reached; prototype plumbing is blocked.
+ * security policy forbids. What an expression can reach is an allowlist: the
+ * template's scope, a few frozen globals and their own properties, and a
+ * listed set of methods on arrays, strings and numbers that only read their
+ * value and make a new one. One budget per drawing (`Budget`) bounds the work,
+ * the memory and the call depth, so a runaway template is refused instead of
+ * stalling the chat page.
  *
  * It works in three steps, each in its own section below: `tokenize` cuts the
  * source into tokens, `parseExpr` builds a syntax tree from them, and
- * `evaluate` walks the tree. Anything outside the supported subset throws
- * `ExprError`, which callers treat as "leave this drawing as it was".
+ * `evaluate` walks the tree. Anything outside the supported subset, or past
+ * the budget, throws `ExprError`, and so does any error a native method raises
+ * on the expression's behalf: callers treat it as "keep this drawing as its
+ * source".
  */
 
 /**
@@ -28,9 +34,9 @@ type Value = unknown;
 type Scope = Record<string, Value>;
 
 /**
- * Property names an expression may never read or set. Through them, code can
- * reach `Function` (`[].map.constructor`) or change shared prototypes, which
- * would let a model-written expression build and run code of its own.
+ * Property names an expression may never read. Through them, code can reach
+ * `Function` (`[].map.constructor`), change shared prototypes, or aim a method
+ * at another object (`[].push.call(Math, 1)` would change `Math`).
  */
 const BLOCKED = new Set([
   'constructor',
@@ -40,13 +46,120 @@ const BLOCKED = new Set([
   '__defineSetter__',
   '__lookupGetter__',
   '__lookupSetter__',
+  'call',
+  'apply',
+  'bind',
+  'caller',
+  'arguments',
 ]);
 
 /**
- * The only globals an expression can name, frozen so it cannot change them.
- * `Array`, `Object` and `JSON` are cut down to the harmless functions the
- * drawings use; `window`, `document`, `fetch` and the rest are simply absent,
- * so naming them is an `ExprError`.
+ * The inherited methods an expression may call on an array, a string or a
+ * number: ones that only read their value and make a new one. Nothing that
+ * changes a value in place (`push`, `sort`, `splice`) and nothing that
+ * allocates by a count it is given (`repeat`, `padStart`, `fill`). Own data,
+ * such as an item, a `length` or `Math.PI`, is read without this list.
+ */
+const METHODS = {
+  array: new Set([
+    'at',
+    'concat',
+    'every',
+    'filter',
+    'find',
+    'findIndex',
+    'flat',
+    'flatMap',
+    'includes',
+    'indexOf',
+    'join',
+    'lastIndexOf',
+    'map',
+    'reduce',
+    'slice',
+    'some',
+    'toString',
+  ]),
+  string: new Set([
+    'at',
+    'charAt',
+    'charCodeAt',
+    'endsWith',
+    'includes',
+    'indexOf',
+    'lastIndexOf',
+    'slice',
+    'split',
+    'startsWith',
+    'substring',
+    'toLowerCase',
+    'toString',
+    'toUpperCase',
+    'trim',
+    'trimEnd',
+    'trimStart',
+  ]),
+  number: new Set(['toFixed', 'toPrecision', 'toString']),
+};
+
+/**
+ * How much work one drawing may do. One budget is shared by every expression
+ * and loop of a drawing (svg.ts passes it along), so a template cannot get
+ * round it by splitting the work into many small expressions.
+ */
+export interface Budget {
+  /** Syntax-tree nodes and loop rounds still allowed. */
+  steps: number;
+  /** Array items and string characters still allowed to be made. */
+  size: number;
+  /** How deeply arrow functions are calling each other right now. */
+  depth: number;
+}
+
+/**
+ * A fresh budget: far above what real drawings need (the busiest one seen, a
+ * spirograph of 4,000 computed points, used about a tenth of it), far below
+ * what stalls a tab.
+ */
+export const drawingBudget = (): Budget => ({ steps: 2_000_000, size: 2_000_000, depth: 0 });
+
+/** Arrow functions nested deeper than this are refused, long before the call stack runs out. */
+const MAX_DEPTH = 64;
+
+/** Spends one step and `size` items or characters; past the budget the drawing is refused. */
+export function spend(budget: Budget, size = 0): void {
+  budget.steps -= 1;
+  budget.size -= size;
+  if (budget.steps < 0 || budget.size < 0) throw new ExprError('The drawing needs too much work');
+}
+
+/**
+ * `Array.from` for one drawing: the length is charged to the budget before
+ * anything is allocated, so `Array.from({length: 1e9})` is refused at once.
+ */
+export function boundedFrom(budget: Budget) {
+  return (value: Value, map?: Value): Value[] => {
+    if (value === null || value === undefined) throw new ExprError('Array.from needs a value');
+    const length =
+      typeof value === 'string' || Array.isArray(value)
+        ? value.length
+        : Number((value as { length?: unknown }).length ?? 0);
+    if (!Number.isSafeInteger(length) || length < 0) throw new ExprError('Bad Array.from length');
+    spend(budget, length);
+    const items = Array.from(value as ArrayLike<Value>);
+    if (map === undefined) return items;
+    if (typeof map !== 'function') throw new ExprError('Array.from needs a function');
+    return items.map((item, index) => (map as (v: Value, i: number) => Value)(item, index));
+  };
+}
+
+/**
+ * The globals an expression can name. `Array`, `Object` and `JSON` are cut
+ * down to the harmless functions the drawings use; `window`, `document`,
+ * `fetch` and the rest are simply absent, so naming them is an `ExprError`.
+ * `Math`, `Number` and `String` are the real ones: with `call`, `apply` and
+ * `bind` blocked, all an expression can do with them is read their own
+ * constants and call their own functions.
  */
 const SAFE_GLOBALS: Scope = Object.freeze({
   Math,
@@ -60,13 +173,14 @@ const SAFE_GLOBALS: Scope = Object.freeze({
   Infinity,
   NaN,
   undefined,
-  Array: Object.freeze({
-    from: Array.from.bind(Array),
-    isArray: Array.isArray,
-    of: Array.of.bind(Array),
-  }),
   Object: Object.freeze({ keys: Object.keys, values: Object.values, entries: Object.entries }),
   JSON: Object.freeze({ stringify: JSON.stringify }),
+});
+
+/** The safe globals with an `Array` whose `from` is charged to this drawing's budget. */
+const globalsFor = (budget: Budget): Scope => ({
+  ...SAFE_GLOBALS,
+  Array: Object.freeze({ from: boundedFrom(budget), isArray: Array.isArray, of: Array.of }),
 });
 
 // ---------- tokens ----------
@@ -244,7 +358,10 @@ function tokenize(src: string): Token[] {
       i = j + 1;
       continue;
     }
-    const p = PUNCT.find((op) => src.startsWith(op, i));
+    // `?.` before a digit is a ternary and a number (`a ? .5 : 1`), as in JavaScript.
+    const p = PUNCT.find(
+      (op) => src.startsWith(op, i) && !(op === '?.' && /\d/.test(src[i + 2] ?? '')),
+    );
     if (!p) throw new ExprError(`Unexpected character ${c}`);
     out.push({ t: 'p', v: p });
     i += p.length;
@@ -523,33 +640,79 @@ export function parseExpr(src: string): Node {
 /**
  * The value of a name: from the scope first (loop variables shadow globals,
  * as in JavaScript), then from the safe globals. Own properties only, so a
- * name like `toString` cannot reach `Object.prototype`.
+ * name like `toString` cannot reach `Object.prototype`. `typeof` of an
+ * unknown name is "undefined", as in JavaScript, so that case asks first.
  */
-function lookup(name: string, scope: Scope): Value {
+function lookup(name: string, scope: Scope, budget: Budget): Value {
   if (Object.prototype.hasOwnProperty.call(scope, name)) return scope[name];
-  if (Object.prototype.hasOwnProperty.call(SAFE_GLOBALS, name)) return SAFE_GLOBALS[name];
+  const globals = globalsFor(budget);
+  if (Object.prototype.hasOwnProperty.call(globals, name)) return globals[name];
   throw new ExprError(`Unknown name ${name}`);
 }
 
+/** Whether `name` is in the scope or the safe globals, for `typeof name`. */
+const known = (name: string, scope: Scope) =>
+  Object.prototype.hasOwnProperty.call(scope, name) ||
+  Object.prototype.hasOwnProperty.call(SAFE_GLOBALS, name) ||
+  name === 'Array';
+
 /**
- * `obj[key]`, refusing a blocked name and, like JavaScript, a property of
- * null or undefined (unless the access was optional, which `evaluate` handles).
+ * `obj[key]`, from the allowlist: an own property (an item, a `length`,
+ * `Math.PI`), or one of the `METHODS` for an array, a string or a number. A
+ * property that does not exist at all is undefined, as in JavaScript. Any
+ * other inherited property, a blocked name, or a property of null or
+ * undefined (unless the access was optional, which `chainLink` handles) is an
+ * `ExprError`.
  */
 function getProp(obj: Value, key: Value): Value {
   if (obj === null || obj === undefined)
     throw new ExprError(`Cannot read ${String(key)} of ${String(obj)}`);
   const name = String(key);
   if (BLOCKED.has(name)) throw new ExprError(`Blocked property ${name}`);
-  return (obj as Record<string, Value>)[name];
+  if (Object.prototype.hasOwnProperty.call(obj, name)) return (obj as Record<string, Value>)[name];
+  const allowed = Array.isArray(obj)
+    ? METHODS.array
+    : typeof obj === 'string'
+      ? METHODS.string
+      : typeof obj === 'number'
+        ? METHODS.number
+        : null;
+  if (allowed?.has(name)) return (obj as Record<string, Value>)[name];
+  // An inherited property that is not on the list is refused; one that does not exist is undefined, as in JavaScript.
+  if (name in Object(obj)) throw new ExprError(`Unsupported property ${name}`);
+  return undefined;
 }
 
 /**
  * The items `...v` stands for. Only arrays and strings, the iterables a drawing
  * uses; spreading anything else would mean running its own iterator code.
  */
-function spreadable(v: Value): Value[] {
-  if (typeof v === 'string' || Array.isArray(v)) return [...v];
+function spreadable(v: Value, budget: Budget): Value[] {
+  if (typeof v === 'string' || Array.isArray(v)) {
+    spend(budget, v.length);
+    return [...v];
+  }
   throw new ExprError('Only arrays and strings can be spread');
+}
+
+/**
+ * Calls a function an expression reached: an allowed method, a safe global or
+ * an arrow function. An error it raises (a RangeError from `(5).toFixed(200)`,
+ * a TypeError from `[].reduce(f)`) becomes an `ExprError`, so it costs only
+ * this drawing; an array or string it returns is charged to the budget.
+ */
+function callNative(fn: Value, self: Value, args: Value[], budget: Budget): Value {
+  if (typeof fn !== 'function') throw new ExprError('Not a function');
+  if (fn === Function) throw new ExprError('Blocked function');
+  let result: Value;
+  try {
+    result = (fn as (...a: Value[]) => Value).apply(self, args);
+  } catch (error) {
+    if (error instanceof ExprError) throw error;
+    throw new ExprError(error instanceof Error ? error.message : 'A function failed');
+  }
+  if (typeof result === 'string' || Array.isArray(result)) spend(budget, result.length);
+  return result;
 }
 
 /** A value used as a number. JavaScript converts it at the operator, as it would here. */
@@ -593,86 +756,144 @@ function binaryOp(op: string, a: Value, b: Value): Value {
   throw new ExprError(`Unsupported operator ${op}`);
 }
 
+/** Ends an optional chain (`a?.b.c` with `a` null): the rest is skipped and the chain is undefined. */
+const SKIP = Symbol('skip');
+
+/** Whether a value is null or undefined, where `?.` stops a chain. */
+const isNullish = (v: Value) => v === null || v === undefined;
+
+/**
+ * One link of a member/call chain, or `SKIP` when an earlier `?.` met null or
+ * undefined: `a?.b.c`, `a?.b()`, `f?.()` and `o.missing?.()` are all undefined
+ * then, as in JavaScript. A call's `this` is the object the method was read
+ * from, so `[1, 2].join(",")` works.
+ */
+function chainLink(node: Node, scope: Scope, budget: Budget): Value {
+  if (node.type === 'member') {
+    const obj = chainLink(node.obj, scope, budget);
+    if (obj === SKIP || (node.optional && isNullish(obj))) return SKIP;
+    return getProp(obj, evaluate(node.prop, scope, budget));
+  }
+  if (node.type === 'call') {
+    let self: Value;
+    let fn: Value;
+    if (node.callee.type === 'member') {
+      self = chainLink(node.callee.obj, scope, budget);
+      if (self === SKIP || (node.callee.optional && isNullish(self))) return SKIP;
+      fn = getProp(self, evaluate(node.callee.prop, scope, budget));
+    } else {
+      fn = chainLink(node.callee, scope, budget);
+      if (fn === SKIP) return SKIP;
+    }
+    if (node.optional && isNullish(fn)) return SKIP;
+    const args = node.args.flatMap((a) =>
+      a.type === 'spread'
+        ? spreadable(evaluate(a.arg, scope, budget), budget)
+        : [evaluate(a, scope, budget)],
+    );
+    return callNative(fn, self, args, budget);
+  }
+  return evaluate(node, scope, budget);
+}
+
 /**
  * The value of a syntax tree in `scope`, with JavaScript's meaning for every
- * node. A call's `this` is the object the method was read from, so
- * `[1, 2].join(",")` works; an arrow function becomes a real function that
- * evaluates its body in a new scope holding its parameters.
+ * node. Each node spends a step of the budget, and each string it builds is
+ * charged by its length. An arrow function becomes a real function that
+ * evaluates its body in a new scope holding its parameters, refused past
+ * `MAX_DEPTH` nested calls.
  */
-function evaluate(node: Node, scope: Scope): Value {
+function evaluate(node: Node, scope: Scope, budget: Budget): Value {
+  spend(budget);
   switch (node.type) {
     case 'lit':
       return node.v;
     case 'id':
-      return lookup(node.name, scope);
-    case 'tpl':
-      return node.quasis.reduce((s, q, i) => {
+      return lookup(node.name, scope, budget);
+    case 'tpl': {
+      const text = node.quasis.reduce((s, q, i) => {
         const e = node.exprs[i];
-        return s + q + (e ? String(evaluate(e, scope)) : '');
+        return s + q + (e ? String(evaluate(e, scope, budget)) : '');
       }, '');
+      spend(budget, text.length);
+      return text;
+    }
     case 'array':
       return node.items.flatMap((it) =>
-        it.type === 'spread' ? spreadable(evaluate(it.arg, scope)) : [evaluate(it, scope)],
+        it.type === 'spread'
+          ? spreadable(evaluate(it.arg, scope, budget), budget)
+          : [evaluate(it, scope, budget)],
       );
     case 'object': {
       const o: Scope = {};
       for (const [key, v] of node.props) {
         if (BLOCKED.has(key)) throw new ExprError(`Blocked key ${key}`);
-        o[key] = evaluate(v, scope);
+        o[key] = evaluate(v, scope, budget);
       }
       return o;
     }
     case 'spread':
       throw new ExprError('Spread outside a list');
     case 'un': {
-      const v = evaluate(node.arg, scope);
+      if (node.op === 'typeof' && node.arg.type === 'id' && !known(node.arg.name, scope))
+        return 'undefined';
+      const v = evaluate(node.arg, scope, budget);
       if (node.op === '-') return -toNum(v);
       if (node.op === '+') return +toNum(v);
       if (node.op === '!') return !v;
       return typeof v;
     }
     case 'bin': {
-      if (node.op === '&&') return evaluate(node.left, scope) && evaluate(node.right, scope);
-      if (node.op === '||') return evaluate(node.left, scope) || evaluate(node.right, scope);
-      if (node.op === '??') return evaluate(node.left, scope) ?? evaluate(node.right, scope);
-      return binaryOp(node.op, evaluate(node.left, scope), evaluate(node.right, scope));
+      if (node.op === '&&')
+        return evaluate(node.left, scope, budget) && evaluate(node.right, scope, budget);
+      if (node.op === '||')
+        return evaluate(node.left, scope, budget) || evaluate(node.right, scope, budget);
+      if (node.op === '??')
+        return evaluate(node.left, scope, budget) ?? evaluate(node.right, scope, budget);
+      const v = binaryOp(
+        node.op,
+        evaluate(node.left, scope, budget),
+        evaluate(node.right, scope, budget),
+      );
+      if (typeof v === 'string') spend(budget, v.length);
+      return v;
     }
     case 'cond':
-      return evaluate(node.cond, scope) ? evaluate(node.a, scope) : evaluate(node.b, scope);
-    case 'member': {
-      const obj = evaluate(node.obj, scope);
-      if (node.optional && (obj === null || obj === undefined)) return undefined;
-      return getProp(obj, evaluate(node.prop, scope));
-    }
+      return evaluate(node.cond, scope, budget)
+        ? evaluate(node.a, scope, budget)
+        : evaluate(node.b, scope, budget);
+    case 'member':
     case 'call': {
-      let fn: Value;
-      let self: Value;
-      if (node.callee.type === 'member') {
-        self = evaluate(node.callee.obj, scope);
-        if (node.optional && (self === null || self === undefined)) return undefined;
-        fn = getProp(self, evaluate(node.callee.prop, scope));
-      } else fn = evaluate(node.callee, scope);
-      if (typeof fn !== 'function') throw new ExprError('Not a function');
-      if (fn === Function) throw new ExprError('Blocked function');
-      const args = node.args.flatMap((a) =>
-        a.type === 'spread' ? spreadable(evaluate(a.arg, scope)) : [evaluate(a, scope)],
-      );
-      return (fn as (...a: Value[]) => Value).apply(self, args);
+      const v = chainLink(node, scope, budget);
+      return v === SKIP ? undefined : v;
     }
     case 'arrow':
       return (...vals: Value[]) => {
-        const inner: Scope = Object.assign(Object.create(null) as Scope, scope);
-        node.params.forEach((p, i) => (inner[p] = vals[i]));
-        return evaluate(node.body, inner);
+        if (++budget.depth > MAX_DEPTH) throw new ExprError('Calls nested too deeply');
+        try {
+          const inner: Scope = Object.assign(Object.create(null) as Scope, scope);
+          node.params.forEach((p, i) => (inner[p] = vals[i]));
+          return evaluate(node.body, inner, budget);
+        } finally {
+          budget.depth--;
+        }
       };
   }
 }
 
 /**
  * The value of one expression's source, with `scope` holding the names the
- * template gave it, such as `{ x: 64, i: 0 }` inside `{#each [64, …] as x, i}`.
- * Throws `ExprError` for anything it does not support or refuses to run.
+ * template gave it, such as `{ x: 64, i: 0 }` inside `{#each [64, …] as x, i}`,
+ * and `budget` the drawing's shared budget (a fresh one when the expression
+ * stands alone). Throws `ExprError` for anything it does not support, refuses
+ * to run or cannot afford; a native error the expression caused is turned
+ * into one too, so a drawing never fails the export it is part of.
  */
-export function evalExpr(src: string, scope: Scope = {}): Value {
-  return evaluate(parseExpr(src), scope);
+export function evalExpr(src: string, scope: Scope = {}, budget: Budget = drawingBudget()): Value {
+  try {
+    return evaluate(parseExpr(src), scope, budget);
+  } catch (error) {
+    if (error instanceof ExprError) throw error;
+    throw new ExprError(error instanceof Error ? error.message : String(error));
+  }
 }

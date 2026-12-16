@@ -18,8 +18,9 @@ export const OPTIONAL_HOSTS: Partial<Record<Platform, readonly string[]>> = {
  * Optional for the same reason as the platforms above: a required host added in
  * an update would turn the extension off until each user accepts it. Asked for
  * from the options page. Without it a picture is still saved whenever
- * images.openai.com lets the chat page read it (adapters/chatgpt/adapter.ts),
- * and always into Downloads, which needs no host access.
+ * images.openai.com lets the chat page read it (adapters/chatgpt/adapter.ts);
+ * when it does not, every destination needs this host, Downloads included,
+ * since an export with files into Downloads is a ZIP built in the background.
  */
 export const PICTURE_HOSTS: readonly string[] = ['https://images.openai.com/*'];
 

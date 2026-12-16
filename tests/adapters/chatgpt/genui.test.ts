@@ -161,24 +161,27 @@ describe('genui visuals in a reply', () => {
     expect(visuals[0]?.visual).toMatchObject({ kind: 'drawing', alt: 'Two squares.' });
   });
 
-  // A drawing that cannot be evaluated is better kept as its source than
-  // silently dropped: the reader can still see something was there.
-  it('extractGenuiVisuals keeps a drawing whose expression cannot be evaluated exactly as it was', () => {
+  // A drawing that cannot be evaluated must not be left in the text: the
+  // cleanup after this step strips its <text> labels and leaves broken markup.
+  // Taken out as its exact source, it is saved as inert text and linked.
+  it('extractGenuiVisuals takes a drawing it cannot evaluate out of the text as a source-only drawing', () => {
     // Arrange: a drawing that calls a function the evaluator does not have.
     const markup = '<svg viewBox="0 0 2 2"><text>{secret()}</text></svg>';
 
-    // Act: try to take it out.
+    // Act: take it out.
     const { text: out, visuals } = extractGenuiVisuals(markup, {}, (n) => `m:${n}`);
 
-    // Assert: the text is unchanged and no file is made for it.
-    expect(out).toBe(markup);
-    expect(visuals).toEqual([]);
+    // Assert: a link in its place, and the visual holds the markup exactly as written.
+    expect(out.trim()).toBe('![Diagram 1](cc-attachment:m:1)');
+    expect(visuals).toEqual([
+      { key: 'm:1', visual: { kind: 'drawing', svg: markup, sourceOnly: true, alt: 'Diagram 1' } },
+    ]);
   });
 
-  // OpenAI's copy of a search picture is the one the page showed and the one
-  // most likely still reachable; the original's extension names the file. The
+  // OpenAI's copy of a search picture is the one the page showed and the only
+  // one the export may fetch; the original is kept for the record. The
   // metadata goes through the zod schema first, as in the adapter.
-  it('genuiPictures reads search pictures from the component results with the OpenAI copy as the URL', () => {
+  it('genuiPictures reads search pictures per component result with the OpenAI copy as the URL', () => {
     // Arrange: a message whose metadata holds one search picture and one component result of another shape.
     const message = messageSchema.parse({
       id: 'm1',
@@ -211,16 +214,21 @@ describe('genui visuals in a reply', () => {
     // Act: read the pictures.
     const pictures = genuiPictures(message.metadata.model_dil_v2);
 
-    // Assert: OpenAI's copy, the original kept as a fallback, a plain-text title, a lowercase extension, and the odd result ignored.
-    expect(pictures).toEqual([
-      {
-        kind: 'picture',
-        url: 'https://images.openai.com/x',
-        original: 'https://e.org/p.GIF',
-        alt: 'A ruler',
-        extension: 'gif',
-      },
-    ]);
+    // Assert: one group with OpenAI's copy, the original kept for the record, a plain-text title, a lowercase extension, and the odd result ignored.
+    expect(pictures).toEqual({
+      groups: [
+        [
+          {
+            kind: 'picture',
+            url: 'https://images.openai.com/x',
+            original: 'https://e.org/p.GIF',
+            alt: 'A ruler',
+            extension: 'gif',
+          },
+        ],
+      ],
+      links: [],
+    });
   });
 
   // A reply from before generative UI, or one whose metadata ChatGPT changed,
@@ -245,8 +253,8 @@ describe('genui visuals in a reply', () => {
     const fromOdd = genuiPictures(oddReply.metadata.model_dil_v2);
 
     // Assert: nothing, and no error.
-    expect(fromPlain).toEqual([]);
-    expect(fromOdd).toEqual([]);
+    expect(fromPlain).toEqual({ groups: [], links: [] });
+    expect(fromOdd).toEqual({ groups: [], links: [] });
   });
 });
 
@@ -303,9 +311,10 @@ describe('ChatgptAdapter.getConversation: generative UI', () => {
 
   // This is the whole path an export takes for such a chat: both kinds of
   // visual become files the note links in place. Tests have no DOM, so the
-  // drawing cannot be drawn and must fall back to its SVG, as it would on a
-  // page whose policy blocks the drawing.
-  it('turns a drawing into an inline diagram file (SVG without a DOM) and a search picture into an inline web image', async () => {
+  // drawing cannot be drawn and must fall back to its source, as it would on
+  // a page whose policy blocks the drawing: as plain text, never as an .svg
+  // that would open as a live document.
+  it('turns a drawing into an inline diagram file (inert source without a DOM) and a search picture into an inline web image', async () => {
     // Arrange: a fake chatgpt.com serving a chat with one drawing and one search picture.
     const gpt = adapter();
 
@@ -318,8 +327,13 @@ describe('ChatgptAdapter.getConversation: generative UI', () => {
       /Here it is\.[\s\S]*!\[Three equal parts, the middle one filled\.\]\(cc-attachment:[^)]+:visual:1\)[\s\S]*Each part is a third\./,
     );
     const drawing = drawingReply?.attachments[0];
-    expect(drawing).toMatchObject({ origin: 'image', inline: true, name: 'diagram-01.svg' });
-    expect(drawing?.source).toMatchObject({ kind: 'text', mime: 'image/svg+xml' });
+    expect(drawing).toMatchObject({
+      origin: 'image',
+      inline: true,
+      name: 'diagram-01.svg.txt',
+      mime: 'text/plain',
+    });
+    expect(drawing?.source).toMatchObject({ kind: 'text', mime: 'text/plain' });
     const svg = drawing?.source?.kind === 'text' ? drawing.source.text : '';
     expect(svg).toContain('<rect x="45" y="10" width="30" height="20" fill="#2563EB"');
     expect(svg).toContain('stroke-width="2"');

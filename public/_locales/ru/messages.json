@@ -1884,7 +1884,19 @@
     "message": "Картинки из поиска изображений ChatGPT"
   },
   "optionsChatgptPicturesHint": {
-    "message": "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама; если разрешить доступ здесь, они сохранятся в ZIP или выбранную папку и тогда, когда она не может. Без этого они всё равно сохраняются в «Загрузки»."
+    "message": "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама. Если не может, картинка сохранится, только если здесь разрешён доступ, куда бы ни шёл экспорт: экспорт с файлами в «Загрузки» — это тоже ZIP."
+  },
+  "optionsDrawingColors": {
+    "message": "Цвета рисунков ChatGPT"
+  },
+  "optionsDrawingColorsChat": {
+    "message": "Как в чате"
+  },
+  "optionsDrawingColorsLight": {
+    "message": "Светлые"
+  },
+  "optionsDrawingColorsDark": {
+    "message": "Тёмные"
   },
   "optionsChatgptPicturesAllow": {
     "message": "Разрешить images.openai.com"
