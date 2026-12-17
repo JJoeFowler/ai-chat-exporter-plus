@@ -109,6 +109,11 @@ export interface Attachment {
   note?: AttachmentNote;
   /** Why the platform does not provide it, in the platform's words. */
   unavailableReason?: string;
+  /**
+   * Shown in the message's text where it appeared, through an
+   * `![alt](cc-attachment:<id>)` link, rather than in the list of files after it.
+   */
+  inline?: true;
 }
 
 /**
@@ -129,4 +134,13 @@ export type AttachmentNote =
 
 export interface ConversationOptions {
   artifactVersions: 'latest' | 'all';
+  /** ChatGPT drawings: the chat page's own colours (the default), or always light or dark. */
+  drawingColors?: 'chat' | 'light' | 'dark';
+  /**
+   * Whether ChatGPT's drawings are drawn on the
+   * chat page, ready to be saved (the default). Off for a read that saves no
+   * files (copying, the message outline, an export without files), which then
+   * costs no drawing or download.
+   */
+  prepareVisualFiles?: boolean;
 }

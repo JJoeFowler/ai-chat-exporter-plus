@@ -1,0 +1,61 @@
+<svg viewBox="0 0 700 535" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="stress-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stopColor="#06b6d4"/>
+      <stop offset="50%" stopColor="#8b5cf6"/>
+      <stop offset="100%" stopColor="#ec4899"/>
+    </linearGradient>
+    <pattern id="stress-pattern" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <rect width="16" height="16" fill="#dbeafe"/>
+      <path d="M0 0 H8 V16 H0Z" fill="#60a5fa"/>
+    </pattern>
+    <path id="stress-star" d="M0 -22 L5 -7 L21 -7 L8 3 L13 19 L0 9 L-13 19 L-8 3 L-21 -7 L-5 -7Z"/>
+    <path id="stress-curve" d="M46 173 Q176 34 306 173"/>
+    <clipPath id="stress-circle"><circle cx="173" cy="145" r="70"/></clipPath>
+    <mask id="stress-mask">
+      <rect width="320" height="130" fill="white"/>
+      <circle cx="160" cy="65" r="33" fill="black"/>
+    </mask>
+  </defs>
+  <rect width="700" height="535" rx="12" fill="#f8fafc"/>
+  <text x="350" y="29" fontWeight="bold" fontSize="18" textAnchor="middle" fill="#0f172a">SVG FEATURE STRESS LABORATORY</text>
+  {#each [{x:15,y:47,title:"A · Paths, clips and patterns"},{x:360,y:47,title:"B · Nested viewports"},{x:15,y:290,title:"C · Definitions and masks"},{x:360,y:290,title:"D · Text and expressions"}] as panel}
+    <rect x={panel.x} y={panel.y} width="325" height="228" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+    <text x={panel.x+15} y={panel.y+23} fontSize="13" fontWeight="bold" fill="#334155">{panel.title}</text>
+  {/each}
+  <g clipPath="url(#stress-circle)">
+    <rect x="90" y="75" width="165" height="140" fill="url(#stress-pattern)"/>
+    {#each Array.from({length:18},(_,i)=>i) as i}
+      <ellipse cx="173" cy="145" rx="22" ry="83" transform={`rotate(${i*10} 173 145)`} stroke={`hsl(${i*20},80%,45%)`} strokeWidth="1" fill="none"/>
+    {/each}
+  </g>
+  <circle cx="173" cy="145" r="70" fill="none" stroke="#1e40af" strokeWidth="2"/>
+  <path d="M46 173 Q176 34 306 173" stroke="#64748b" strokeDasharray="3 5" fill="none"/>
+  <text fontSize="11" fontWeight="bold" fill="#334155"><textPath href="#stress-curve" startOffset="50%" textAnchor="middle">Text travelling along a curved path</textPath></text>
+  <text x="177" y="245" fontSize="10" textAnchor="middle" fill="#64748b">Pattern + clipping + rotated ellipses</text>
+  <svg x="375" y="83" width="295" height="146" viewBox="0 0 300 150" preserveAspectRatio="xMidYMid meet">
+    <rect width="300" height="150" rx="8" fill="#e0f2fe" stroke="#7dd3fc"/>
+    {#each [34,82,51,96,67,42] as value,i}
+      <rect x={15+i*47} y={125-value} width="30" height={value} rx="3" fill={`hsl(${190+i*24},75%,48%)`}/>
+      <text x={30+i*47} y={119-value} textAnchor="middle" fontSize="10" fill="#334155">{value}</text>
+      <text x={30+i*47} y="140" textAnchor="middle" fontSize="10" fill="#475569">{i+1}</text>
+    {/each}
+    <line x1="8" y1="125" x2="292" y2="125" stroke="#475569"/>
+  </svg>
+  <text x="522" y="253" fontSize="11" textAnchor="middle" fill="#64748b">Independent nested SVG viewBox</text>
+  <g transform="translate(20 328)" mask="url(#stress-mask)">
+    <rect width="310" height="125" rx="8" fill="url(#stress-gradient)"/>
+    {#each Array.from({length:5},(_,i)=>i) as row}
+      {#each Array.from({length:10},(_,i)=>i) as col}
+        <use href="#stress-star" transform={`translate(${15+col*31} ${13+row*25}) rotate(${(row+col)*15}) scale(.43)`} fill={(row+col)%2===0?"#fef3c7":"#ffffff"} fillOpacity=".7"/>
+      {/each}
+    {/each}
+  </g>
+  <text x="178" y="477" fontSize="11" textAnchor="middle" fill="#64748b">50 reused star definitions</text>
+  <text x="178" y="492" fontSize="10" textAnchor="middle" fill="#64748b">Circular transparent mask</text>
+  {#each ["A < B & C > D","Quotes: \"double\" and 'single'","α β γ δ · π ≈ 3.14159","∑ ∫ √ ∞ ≠ ≤ ≥","日本語 · Ελληνικά · العربية","Literal braces: {x + y}","Units: 25 µm · 90° · 12 Ω"] as value,i}
+    <rect x="375" y={324+i*25} width="295" height="21" rx="3" fill={i%2===0?"#f1f5f9":"#ffffff"}/>
+    <text x="385" y={339+i*25} fontSize="11" fill="#334155">{value}</text>
+  {/each}
+  <text x="350" y="529" fontSize="10" textAnchor="middle" fill="#64748b">One outer SVG containing multiple independently constructed visual regions</text>
+</svg>

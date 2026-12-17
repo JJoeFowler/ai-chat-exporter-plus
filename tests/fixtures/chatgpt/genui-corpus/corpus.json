@@ -1,0 +1,152 @@
+{
+  "about": "ChatGPT generative-UI drawings for stress tests: the real ones are from a test chat of fifteen deliberately elaborate drawings (2026-12-15, markup only, no chat text); the hostile ones are written by hand. \"png\" means the drawing must be drawn; \"source\" means it must be refused and kept as its source, quickly, without failing the export.",
+  "drawings": [
+    {
+      "file": "chat-01-two-stage-transistor-amplifier.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Two-stage transistor amplifier"
+    },
+    {
+      "file": "chat-02-free-body-diagram-inclined-plane-with-fr.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Free-body diagram: inclined plane with friction"
+    },
+    {
+      "file": "chat-03-damped-oscillation.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Damped oscillation"
+    },
+    {
+      "file": "chat-04-retry-loop-with-exponential-backoff.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Retry loop with exponential backoff"
+    },
+    {
+      "file": "chat-05-cross-section-of-earth-s-internal-layers.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Cross-section of Earth's internal layers"
+    },
+    {
+      "file": "chat-06-six-by-six-heat-map.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Six-by-six heat map"
+    },
+    {
+      "file": "chat-07-analogue-clock-showing-10-10.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Analogue clock showing 10:10"
+    },
+    {
+      "file": "chat-08-five-emotional-expressions.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Five emotional expressions"
+    },
+    {
+      "file": "chat-09-comparison-of-five-planetary-diameters.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Comparison of five planetary diameters"
+    },
+    {
+      "file": "chat-10-the-celestial-spirograph.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): The celestial spirograph"
+    },
+    {
+      "file": "chat-11-modular-multiplication-interference-patt.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Modular multiplication interference patterns"
+    },
+    {
+      "file": "chat-12-the-fractal-cathedral.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): The fractal cathedral"
+    },
+    {
+      "file": "chat-13-fourier-epicycles-a-mechanical-drawing-m.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): Fourier epicycles: a mechanical drawing machine"
+    },
+    {
+      "file": "chat-14-svg-feature-compatibility-torture-test.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): SVG feature compatibility torture test"
+    },
+    {
+      "file": "chat-15-the-ultimate-spirograph-harmonic-superno.genui",
+      "expect": "png",
+      "why": "A real drawing from a ChatGPT test chat (2026-12-15): The ultimate spirograph — harmonic supernova"
+    },
+    {
+      "file": "hostile-huge-array.genui",
+      "expect": "source",
+      "why": "A billion-item list: refused before anything is allocated."
+    },
+    {
+      "file": "hostile-nested-loops.genui",
+      "expect": "source",
+      "why": "Three nested loops of 400 (64 million rounds): refused by the work budget."
+    },
+    {
+      "file": "hostile-recursion.genui",
+      "expect": "source",
+      "why": "A function that calls itself forever: refused by the depth limit, not a stack overflow."
+    },
+    {
+      "file": "hostile-string-doubling.genui",
+      "expect": "source",
+      "why": "A string doubled forty times: refused by the size budget."
+    },
+    {
+      "file": "hostile-mutate-math.genui",
+      "expect": "source",
+      "why": "Borrowing push to change Math: call is blocked."
+    },
+    {
+      "file": "hostile-function-constructor.genui",
+      "expect": "source",
+      "why": "Reaching the Function constructor through a computed name: blocked."
+    },
+    {
+      "file": "hostile-native-errors.genui",
+      "expect": "source",
+      "why": "Native errors (RangeError, TypeError): kept as source, the export goes on."
+    },
+    {
+      "file": "hostile-unclosed-each.genui",
+      "expect": "source",
+      "why": "A reply cut off mid-drawing: an unclosed block is refused, not drawn wrong."
+    },
+    {
+      "file": "hostile-active-content.genui",
+      "expect": "png",
+      "why": "Script, event handler, javascript: link and an external image: drawn as a picture, where none of it runs or loads."
+    },
+    {
+      "file": "hostile-giant-viewbox.genui",
+      "expect": "png",
+      "why": "An absurd aspect ratio: drawn within the canvas limits."
+    },
+    {
+      "file": "hostile-odd-text.genui",
+      "expect": "png",
+      "why": "A > in a quoted value, a bare &, labels like r={3}, a JSX comment, a style object and ?. before a digit."
+    }
+  ],
+  "code": [
+    {
+      "file": "code-block-svg.md",
+      "expect": "code and preview",
+      "why": "A top-level svg code block: the code stays exactly, and a preview follows it, as the page shows it."
+    },
+    {
+      "file": "nested-fences.md",
+      "expect": "unchanged",
+      "why": "Examples inside nested fences and inline code, and a literal placeholder: nothing taken, nothing changed."
+    },
+    {
+      "file": "mermaid-codeblock.md",
+      "expect": "mermaid fence",
+      "why": "ChatGPT's <CodeBlock> tag: a fenced mermaid block."
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+<svg viewBox="0 0 680 405" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <rect width="680" height="405" rx="12" fill="#f8fafc"/>
+  <defs>
+    <radialGradient id="mantle-gradient">
+      <stop offset="0%" stopColor="#c2410c"/>
+      <stop offset="100%" stopColor="#fb923c"/>
+    </radialGradient>
+    <radialGradient id="outer-core-gradient">
+      <stop offset="0%" stopColor="#f97316"/>
+      <stop offset="100%" stopColor="#facc15"/>
+    </radialGradient>
+    <radialGradient id="inner-core-gradient">
+      <stop offset="0%" stopColor="#ffffff"/>
+      <stop offset="100%" stopColor="#fde68a"/>
+    </radialGradient>
+  </defs>
+  <circle cx="193" cy="195" r="158" fill="#15803d" stroke="#14532d" strokeWidth="1.5"/>
+  <circle cx="193" cy="195" r="151" fill="url(#mantle-gradient)"/>
+  <circle cx="193" cy="195" r="86" fill="url(#outer-core-gradient)" stroke="#c2410c" strokeWidth="1"/>
+  <circle cx="193" cy="195" r="30" fill="url(#inner-core-gradient)" stroke="#ca8a04" strokeWidth="1.5"/>
+  {#each [30,86,151,158] as radius}
+    <circle cx="193" cy="195" r={radius} fill="none" stroke="#78350f" strokeWidth=".7" strokeDasharray="3 4"/>
+  {/each}
+  <circle cx="193" cy="195" r="3" fill="#78350f"/>
+  <path d="M193 195 H351" stroke="#78350f" strokeDasharray="5 4" strokeWidth="1.2"/>
+  <path d="M193 188 V202 M351 188 V202" stroke="#78350f" strokeWidth="1.5"/>
+  <text x="272" y="215" textAnchor="middle" fill="#78350f" fontSize="11" fontWeight="bold">6,371 km</text>
+  {#each [{x:270,y:61,ly:39,c:"#15803d",name:"CRUST",depth:"0–5 to 70 km",temp:"~15–1,000°C",state:"Solid silicate rock"},{x:295,y:127,ly:130,c:"#ea580c",name:"MANTLE",depth:"Base of crust–2,900 km",temp:"~1,000–3,500°C",state:"Solid rock; flows slowly"},{x:260,y:238,ly:221,c:"#eab308",name:"OUTER CORE",depth:"2,900–5,150 km",temp:"~3,500–5,000°C",state:"Liquid iron and nickel"},{x:201,y:220,ly:312,c:"#ca8a04",name:"INNER CORE",depth:"5,150–6,371 km",temp:"~5,000–6,000°C",state:"Solid iron and nickel"}] as layer,i}
+    <path d={`M${layer.x} ${layer.y} L${365+i*9} ${layer.ly+21} H405`} stroke={layer.c} strokeWidth="1.8" fill="none"/>
+    <circle cx={layer.x} cy={layer.y} r="4" fill={layer.c} stroke="#ffffff" strokeWidth="1.4"/>
+    <rect x="405" y={layer.ly} width="254" height="78" rx="7" fill="#ffffff" stroke="#cbd5e1"/>
+    <rect x="405" y={layer.ly} width="6" height="78" rx="3" fill={layer.c}/>
+    <text x="421" y={layer.ly+18} fontSize="13" fontWeight="bold" fill={layer.c}>{layer.name}</text>
+    <text x="421" y={layer.ly+36} fontSize="12" fill="#334155">Depth: {layer.depth}</text>
+    <text x="421" y={layer.ly+52} fontSize="12" fill="#334155">{layer.temp}</text>
+    <text x="421" y={layer.ly+68} fontSize="11" fill="#64748b">{layer.state}</text>
+  {/each}
+  <text x="193" y="379" textAnchor="middle" fontSize="12" fontWeight="bold" fill="#334155">EARTH — INTERNAL STRUCTURE</text>
+  <text x="193" y="394" textAnchor="middle" fontSize="10" fill="#64748b">Crust thickness exaggerated for visibility</text>
+</svg>

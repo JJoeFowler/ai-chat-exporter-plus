@@ -1,0 +1,1 @@
+<svg viewBox="0 0 200 60" aria-label="a > b, strokeWidth=2"><text x="10" y="20">Q&A, r={3}, shown={false}</text>{/* a comment */}<text x="10" y="45" style={{fontSize: 14, fontWeight: 700}}>{1 > 0 ? .38 : .14}</text></svg>

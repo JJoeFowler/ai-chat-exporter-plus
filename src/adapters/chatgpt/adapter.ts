@@ -21,6 +21,13 @@ import {
   sessionSchema,
   type RawConversationItem,
 } from './schema';
+import {
+  chatColors,
+  DARK_COLORS,
+  LIGHT_COLORS,
+  svgToPngDataUrl,
+  type DrawingColors,
+} from './genui/raster';
 import { Pacer } from './pacer';
 import { CHATGPT_ORIGIN, chatgptConversationId, chatgptProjectId } from './urls';
 
@@ -30,6 +37,12 @@ const PAGE_SIZE = 100;
 const PAGE_OVERLAP = 5;
 const MAX_LIST_PAGES = 500;
 const DEFAULT_OPTIONS: ConversationOptions = { artifactVersions: 'latest' };
+
+/**
+ * What one chat may carry as `data:` URLs from the chat page to the background,
+ * well under Chrome's 64 MiB message limit; past it, drawings go as their source.
+ */
+const MAX_CHAT_DATA_BYTES = 40 * 1024 * 1024;
 /**
  * ChatGPT answers 429 to a run of quick requests (a Team workspace, 2026-10-15:
  * most of 16 conversations in a row, even 4 s apart) and lets go after a few
@@ -286,9 +299,23 @@ export class ChatgptAdapter implements PlatformAdapter {
       ...conversation.messages,
       ...conversation.branches.flatMap((b) => b.messages),
     ].flatMap((m) => m.attachments);
+    // What the drawings will look like, and how much data they may carry.
+    const colors = drawingColors(options.drawingColors);
+    const prepare = options.prepareVisualFiles !== false;
+    let carried = 0;
     for (const attachment of attachments) {
       const ref = files.get(attachment.id);
       if (!ref) continue;
+      // Nothing is saved: a drawing only gets the name its file would have.
+      if (!prepare && ref.kind === 'drawing') {
+        if (ref.sourceOnly) asSourceText(attachment);
+        continue;
+      }
+      // A generative-UI drawing is not a ChatGPT file: it is made here.
+      if (ref.kind === 'drawing') {
+        carried += await drawingSource(attachment, ref, colors, MAX_CHAT_DATA_BYTES - carried);
+        continue;
+      }
       const url = await this.downloadUrl(id, ref);
       const text = extracted.get(attachment.id);
       if (url) attachment.source = { kind: 'url', url };
@@ -415,6 +442,8 @@ export class ChatgptAdapter implements PlatformAdapter {
    * works without the token, so the browser can download it like any other.
    */
   private async downloadUrl(conversationId: string | null, ref: FileRef): Promise<string | null> {
+    // A drawing is made here, not downloaded.
+    if (ref.kind === 'drawing') return null;
     if (ref.kind !== 'file' && !conversationId) return null;
     const path =
       ref.kind === 'file'
@@ -502,4 +531,58 @@ export class ChatgptAdapter implements PlatformAdapter {
   private chatUrl(id: string): string {
     return `${this.origin}/c/${id}`;
   }
+}
+
+/** The colours to draw in: the chat page's own (when they can be read), or always light or dark. */
+function drawingColors(choice: ConversationOptions['drawingColors']): DrawingColors {
+  if (choice === 'light') return LIGHT_COLORS;
+  if (choice === 'dark') return DARK_COLORS;
+  return chatColors() ?? LIGHT_COLORS;
+}
+
+/** A drawing that is saved as its source: an inert `.svg.txt` text file. */
+function asSourceText(attachment: Attachment): void {
+  attachment.name = attachment.name.replace(/\.png$/, '.svg.txt');
+  attachment.mime = 'text/plain';
+}
+
+/**
+ * Fills in a generative-UI drawing's source: a PNG drawn by the page's own
+ * renderer, in `colors`. A drawing whose template could not be run, that will
+ * not draw (a strict page policy, a malformed drawing), or whose PNG no
+ * longer fits in `room` is kept as its source exactly as the reply wrote it,
+ * in a plain-text `.svg.txt` file: an `.svg` opened on its own is a web page
+ * that could run whatever the markup holds, and nothing here removes that.
+ * That text counts against `room` too, as it crosses to the background in the
+ * same message; when even it does not fit, the drawing is marked unavailable.
+ * Returns the bytes it added to the chat.
+ */
+export async function drawingSource(
+  attachment: Attachment,
+  ref: { svg: string; source: string; sourceOnly?: true },
+  colors: DrawingColors,
+  room: number,
+): Promise<number> {
+  if (!ref.sourceOnly && room > 0) {
+    try {
+      const png = await svgToPngDataUrl(ref.svg, colors);
+      if (png.length <= room) {
+        attachment.source = { kind: 'url', url: png };
+        return png.length;
+      }
+      log.info('ChatGPT drawing kept as source: the chat carries too much data already');
+    } catch (error) {
+      log.info('ChatGPT drawing kept as source', error instanceof Error ? error.message : error);
+    }
+  }
+  asSourceText(attachment);
+  // What the text costs in the message: its JSON form, quotes and escapes included.
+  const size = JSON.stringify(ref.source).length;
+  if (size > room) {
+    attachment.note = 'unavailable';
+    attachment.unavailableReason = 'The chat carries too much data already';
+    return 0;
+  }
+  attachment.source = { kind: 'text', text: ref.source, mime: 'text/plain' };
+  return size;
 }

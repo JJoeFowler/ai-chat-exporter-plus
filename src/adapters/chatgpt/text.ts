@@ -122,6 +122,19 @@ export interface CodeFence {
   end: number;
   /** The language word after the opening fence (`mermaid` in ```` ```mermaid ````), lower case, or empty. */
   language: string;
+  /** The text between the fence lines, without the `>` of a block quote. */
+  body: string;
+  /**
+   * Whether the block was closed: by its closing fence, or by the end of the
+   * block quote it was in. A reply cut off mid-block leaves it open.
+   */
+  closed: boolean;
+  /**
+   * Whether the block stands at the top level of the reply: its fence at the
+   * start of a line, not in a block quote, a list item or a layout block
+   * (`<row>`, `<box>`). Only such a block is one the page shows drawn.
+   */
+  topLevel: boolean;
 }
 
 /**
@@ -134,14 +147,25 @@ export interface CodeFence {
  */
 export function codeFences(markdown: string): CodeFence[] {
   const fences: CodeFence[] = [];
-  let open: { marker: string; start: number; language: string; quoted: boolean } | null = null;
+  let open: {
+    marker: string;
+    start: number;
+    language: string;
+    lines: string[];
+    quoted: boolean;
+    topLevel: boolean;
+  } | null = null;
+  let layout = 0;
   let at = 0;
-  const finish = (end: number) => {
+  const finish = (end: number, closed: boolean) => {
     if (!open) return;
     fences.push({
       start: open.start,
       end: Math.min(end, markdown.length),
       language: open.language,
+      body: open.lines.join('\n'),
+      closed,
+      topLevel: open.topLevel,
     });
     open = null;
   };
@@ -150,9 +174,10 @@ export function codeFences(markdown: string): CodeFence[] {
     const quote = QUOTE_PREFIX.exec(line)?.[0] ?? '';
     const inner = line.slice(quote.length);
     if (open) {
-      if (open.quoted && !quote) finish(at);
+      if (open.quoted && !quote) finish(at, true);
       else {
-        if (closesFence(open.quoted ? inner : line, open.marker)) finish(next);
+        if (closesFence(open.quoted ? inner : line, open.marker)) finish(next, true);
+        else open.lines.push(open.quoted ? inner : line);
         at = next;
         continue;
       }
@@ -160,12 +185,24 @@ export function codeFences(markdown: string): CodeFence[] {
     const marker = opensFence(inner);
     if (marker) {
       const info = inner.slice(inner.indexOf(marker) + marker.length);
-      const language = info.trim().split(/\s+/)[0]?.toLowerCase() ?? '';
-      open = { marker, start: at, language, quoted: Boolean(quote) };
+      open = {
+        marker,
+        start: at,
+        language: info.trim().split(/\s+/)[0]?.toLowerCase() ?? '',
+        lines: [],
+        quoted: Boolean(quote),
+        topLevel: !quote && layout === 0 && line.startsWith(marker),
+      };
+    } else {
+      for (const tag of line.match(LAYOUT_TAG) ?? []) {
+        if (tag.startsWith('</')) {
+          if (LAYOUT_BLOCK.test(tag.replace('</', '<'))) layout = Math.max(0, layout - 1);
+        } else if (LAYOUT_BLOCK.test(tag) && !tag.endsWith('/>')) layout++;
+      }
     }
     at = next;
   }
-  finish(markdown.length);
+  finish(markdown.length, false);
   return fences;
 }
 

@@ -393,7 +393,11 @@ function readConversation(job: JobState, item: JobItem, tab: WorkerTab): Promise
   return withTab(tab, (tabId) =>
     sendToTab(tabId, 'conversation:get', {
       id: item.id,
-      options: { artifactVersions: job.settings.artifactVersions },
+      options: {
+        artifactVersions: job.settings.artifactVersions,
+        drawingColors: job.settings.drawingColors,
+        prepareVisualFiles: job.settings.saveAttachments,
+      },
     }),
   );
 }

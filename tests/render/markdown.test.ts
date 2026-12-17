@@ -306,3 +306,106 @@ describe('a chat read only partly', () => {
     expect(renderMarkdown(conversation, base)).not.toContain('oldest messages');
   });
 });
+
+describe('renderMarkdown: inline attachments', () => {
+  const withDrawing = (
+    attachments: Conversation['messages'][number]['attachments'],
+  ): Conversation => ({
+    ...conversation,
+    messages: [
+      {
+        id: 'd1',
+        role: 'assistant',
+        createdAt: '2026-10-13T07:42:00Z',
+        blocks: [
+          {
+            type: 'text',
+            markdown: 'Look:\n\n![Two \\[equal\\] parts](cc-attachment:d1:visual:1)\n\nDone.',
+          },
+        ],
+        attachments,
+      },
+    ],
+  });
+  const drawing = {
+    id: 'd1:visual:1',
+    name: 'diagram-01.png',
+    origin: 'image' as const,
+    source: null,
+    inline: true as const,
+  };
+
+  // A diagram belongs where the reply discussed it; listing it a second time
+  // after the message would only repeat it.
+  it('links a saved inline attachment where it was in the text and leaves it out of the file list', () => {
+    // Arrange: the drawing was saved under a path with a space in it.
+    const paths = new Map([['d1:visual:1', 'files/diagram 01.png']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([drawing]), { ...base, attachmentPaths: paths });
+
+    // Assert: an encoded relative link in place, with the escaped alt text kept, and no list entry.
+    expect(md).toContain('Look:\n\n![Two \\[equal\\] parts](files/diagram%2001.png)\n\nDone.');
+    expect(md).not.toContain('- ![');
+  });
+
+  // A file that failed must not leave a dead cc-attachment: link in the note;
+  // its description stays readable and the list says what went wrong.
+  it('leaves the description of an unsaved inline attachment in italics and lists the failure', () => {
+    // Arrange: the download of the drawing failed.
+    const errors = new Map([['d1:visual:1', 'HTTP 403']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([drawing]), { ...base, attachmentErrors: errors });
+
+    // Assert: plain italic text in place, no internal link, and the file named in the list.
+    expect(md).toContain('*[Two [equal] parts]*');
+    expect(md).not.toContain('cc-attachment:');
+    expect(md).toContain('diagram-01.png');
+  });
+
+  // Obsidian shows an image in the note only with its own embed syntax.
+  it('embeds a saved inline attachment with ![[path]] in an Obsidian vault with wikilinks', () => {
+    // Arrange: a vault that uses wikilinks.
+    const options = {
+      ...base,
+      obsidian: { wiki: true, keepLine: '%% keep %%' },
+      attachmentPaths: new Map([['d1:visual:1', 'files/diagram-01.png']]),
+    };
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([drawing]), options);
+
+    // Assert: the vault's embed in place of the link.
+    expect(md).toContain('![[files/diagram-01.png]]');
+  });
+
+  // The renderer is shared by every platform: text that merely shows the
+  // placeholder syntax, in a message with no such attachment, is not touched.
+  it('leaves placeholder-like text alone in a message without that inline attachment', () => {
+    // Arrange: the same text, but the message has no inline attachment.
+    const paths = new Map([['d1:visual:1', 'files/diagram-01.png']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([]), { ...base, attachmentPaths: paths });
+
+    // Assert: the text exactly as written.
+    expect(md).toContain('![Two \\[equal\\] parts](cc-attachment:d1:visual:1)');
+  });
+
+  // A drawing that could not be drawn is saved as its source in a .svg.txt
+  // file: an image embed of a text file would show nothing.
+  it('links a saved inline file that is not a picture as an ordinary link', () => {
+    // Arrange: the drawing was kept as its source.
+    const paths = new Map([['d1:visual:1', 'files/diagram-01.svg.txt']]);
+
+    // Act: render the note.
+    const md = renderMarkdown(withDrawing([{ ...drawing, name: 'diagram-01.svg.txt' }]), {
+      ...base,
+      attachmentPaths: paths,
+    });
+
+    // Assert: a plain link, not an image.
+    expect(md).toContain('Look:\n\n[Two \\[equal\\] parts](files/diagram-01.svg.txt)\n\nDone.');
+  });
+});

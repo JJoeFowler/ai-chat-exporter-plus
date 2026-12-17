@@ -99,7 +99,11 @@ async function runExport(
     const onFileDone = panel ? fileProgress(tabId, shown) : undefined;
     const read = await sendToTab(tabId, 'conversation:get', {
       id,
-      options: { artifactVersions: settings.artifactVersions },
+      options: {
+        artifactVersions: settings.artifactVersions,
+        drawingColors: settings.drawingColors,
+        prepareVisualFiles: settings.saveAttachments,
+      },
     });
     const conversation = messageIds ? selectMessages(read, messageIds) : read;
     const outcome = await exportConversation(conversation, settings, registry, undefined, {
@@ -200,7 +204,11 @@ export async function copyCurrent(
     const settings = { ...(await loadSettings()), saveAttachments: false, obsidian: false };
     const read = await sendToTab(tabId, 'conversation:get', {
       id,
-      options: { artifactVersions: settings.artifactVersions },
+      options: {
+        artifactVersions: settings.artifactVersions,
+        drawingColors: settings.drawingColors,
+        prepareVisualFiles: false,
+      },
     });
     const conversation = messageIds ? selectMessages(read, messageIds) : read;
     const ctx = { now: new Date(), labels: renderLabels(conversation.platform) };
@@ -224,7 +232,11 @@ export async function outlineCurrent(tabId: number): Promise<ChatOutline> {
   const settings = await loadSettings();
   const conversation = await sendToTab(tabId, 'conversation:get', {
     id,
-    options: { artifactVersions: settings.artifactVersions },
+    options: {
+      artifactVersions: settings.artifactVersions,
+      drawingColors: settings.drawingColors,
+      prepareVisualFiles: false,
+    },
   });
   return outline(conversation);
 }

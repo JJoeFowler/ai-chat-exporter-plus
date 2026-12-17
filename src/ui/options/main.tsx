@@ -47,7 +47,12 @@ function Check(props: {
 
 function Select<
   K extends
-    'toolCallDetail' | 'claudeBranches' | 'artifactVersions' | 'onFolderExists' | 'writeReport',
+    | 'toolCallDetail'
+    | 'claudeBranches'
+    | 'artifactVersions'
+    | 'drawingColors'
+    | 'onFolderExists'
+    | 'writeReport',
 >(props: {
   settings: Settings;
   name: K;
@@ -494,6 +499,16 @@ function Options() {
           options={[
             ['active', t('optionsClaudeBranchesActive')],
             ['all', t('optionsClaudeBranchesAll')],
+          ]}
+        />
+        <Select
+          {...common}
+          name="drawingColors"
+          label={t('optionsDrawingColors')}
+          options={[
+            ['chat', t('optionsDrawingColorsChat')],
+            ['light', t('optionsDrawingColorsLight')],
+            ['dark', t('optionsDrawingColorsDark')],
           ]}
         />
       </Section>

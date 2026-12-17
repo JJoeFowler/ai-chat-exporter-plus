@@ -135,7 +135,11 @@ function renderToolCalls(calls: Extract<Block, { type: 'tool-call' }>[], o: Rend
   return callout('abstract', o.labels.tools(calls.length), lines.join('\n'));
 }
 
-function renderBlocks(blocks: Block[], o: RenderOptions): string[] {
+function renderBlocks(
+  blocks: Block[],
+  o: RenderOptions,
+  inlineIds: ReadonlySet<string> = new Set(),
+): string[] {
   const parts: string[] = [];
   const toolCalls = blocks.filter(
     (b): b is Extract<Block, { type: 'tool-call' }> => b.type === 'tool-call',
@@ -145,7 +149,7 @@ function renderBlocks(blocks: Block[], o: RenderOptions): string[] {
   for (const block of blocks) {
     switch (block.type) {
       case 'text':
-        parts.push(closeFences(block.markdown.replace(/\s+$/, '')));
+        parts.push(closeFences(placeInlineFiles(block.markdown, o, inlineIds).replace(/\s+$/, '')));
         break;
       case 'thinking':
         if (o.includeThinking) {
@@ -180,13 +184,50 @@ function renderBlocks(blocks: Block[], o: RenderOptions): string[] {
  * A link to a saved file. In a vault an image is shown in the note (`![[…]]`),
  * and a wikilink names the file by itself.
  */
-function fileLink(name: string, path: string, o: RenderOptions): string {
+function fileLink(name: string, path: string, o: Pick<RenderOptions, 'obsidian'>): string {
   const image = o.obsidian && isImagePath(path);
   if (o.obsidian?.wiki) return image ? `![[${path}]]` : `[[${path}|${name}]]`;
   return `${image ? '!' : ''}[${escapeLinkText(name)}](${linkTarget(path)})`;
 }
 
+/** `![alt](cc-attachment:<id>)`: an attachment shown in the text where it appeared. */
+const INLINE_FILE = /!\[((?:\\.|[^\]\\])*)\]\(cc-attachment:([^)\s]+)\)/g;
+
+/** The ids of a message's inline attachments: the only ones its text may link in place. */
+export const inlineIdsOf = (m: Message): ReadonlySet<string> =>
+  new Set(m.attachments.filter((a) => a.inline).map((a) => a.id));
+
+/**
+ * The message's own inline attachments (`inlineIds`) linked to the saved
+ * files; any other text that merely looks like the placeholder, such as an
+ * example in a chat about this syntax, is left exactly as written. A saved
+ * picture is shown in place; a saved file that is not a picture (a drawing
+ * kept as its `.svg.txt` source) is an ordinary link to it. One that was not
+ * saved leaves its description in italics; the list after the message says
+ * why. The JSON note uses this too, so its text names the saved files.
+ */
+export function placeInlineFiles(
+  markdown: string,
+  o: Pick<RenderOptions, 'attachmentPaths' | 'obsidian'>,
+  inlineIds: ReadonlySet<string>,
+): string {
+  return markdown.replace(INLINE_FILE, (match: string, alt: string, id: string) => {
+    if (!inlineIds.has(id)) return match;
+    const path = o.attachmentPaths?.get(id);
+    const plainAlt = alt.replace(/\\([\\[\]])/g, '$1');
+    if (!path) return plainAlt ? `*[${plainAlt}]*` : '';
+    if (!INLINE_PICTURE.test(path)) return fileLink(plainAlt, path, o);
+    if (o.obsidian?.wiki) return `![[${path}]]`;
+    return `![${alt}](${linkTarget(path)})`;
+  });
+}
+
+/** A saved file the note can show as a picture, by its extension. */
+const INLINE_PICTURE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i;
+
 function renderAttachments(attachments: Attachment[], o: RenderOptions): string | null {
+  // An inline attachment is in the text already; listed only when it failed.
+  attachments = attachments.filter((a) => !a.inline || !o.attachmentPaths?.has(a.id));
   if (!attachments.length) return null;
   const lines = attachments.map((a) => {
     const path = o.attachmentPaths?.get(a.id);
@@ -214,7 +255,10 @@ function renderAttachments(attachments: Attachment[], o: RenderOptions): string 
 }
 
 function renderMessage(message: Message, level: number, o: RenderOptions): string {
-  const parts = [heading(level, message, o), ...renderBlocks(message.blocks, o)];
+  const parts = [
+    heading(level, message, o),
+    ...renderBlocks(message.blocks, o, inlineIdsOf(message)),
+  ];
   if (message.incomplete) parts.push(`*${o.labels.stopped}*`);
   const attachments = renderAttachments(message.attachments, o);
   if (attachments) parts.push(attachments);
