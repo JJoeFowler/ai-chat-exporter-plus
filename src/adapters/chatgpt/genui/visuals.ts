@@ -51,6 +51,34 @@ export interface GenuiDrawing {
 }
 
 /** What `extractGenuiVisuals` gives back for one reply. */
+/** The words the extractor writes into a note, in the note's language. */
+export interface VisualLabels {
+  /** Link text for a drawing without a caption: "Diagram 3". */
+  diagram: (n: number) => string;
+  /** The line before the preview of an `svg` code block: "Preview". */
+  preview: string;
+  /** Link text for that preview when it has no caption: "SVG preview". */
+  svgPreview: string;
+}
+
+/** English, for tests and anything that runs without the extension's strings. */
+export const ENGLISH_VISUAL_LABELS: VisualLabels = {
+  diagram: (n) => `Diagram ${n}`,
+  preview: 'Preview',
+  svgPreview: 'SVG preview',
+};
+
+/** How one reply's visuals are taken out. */
+export interface VisualOptions {
+  /**
+   * Whether a top-level `svg` code block also gets a drawn preview. ChatGPT
+   * draws one only in a generative-UI reply; in any other answer the block is
+   * just code, and adding a picture would change what the reply showed.
+   */
+  previews?: boolean;
+  labels?: VisualLabels;
+}
+
 export interface GenuiVisuals {
   /** The reply's text with every visual replaced by an inline image link. */
   text: string;
@@ -215,9 +243,14 @@ interface Edit {
  * Each drawing, with a caption right after it, becomes a link and the caption
  * in italics; one whose template cannot be run is still taken out, as a
  * source-only drawing (`sourceOnly`), so the cleanup never mangles it. A
- * top-level `svg` code block keeps its code, followed by a preview of it.
+ * top-level `svg` code block keeps its code, followed by a preview of it when
+ * `previews` is on (a generative-UI reply). `labels` are the words it writes.
  */
-export function extractGenuiVisuals(markup: string, keyOf: (n: number) => string): GenuiVisuals {
+export function extractGenuiVisuals(
+  markup: string,
+  keyOf: (n: number) => string,
+  { previews = true, labels = ENGLISH_VISUAL_LABELS }: VisualOptions = {},
+): GenuiVisuals {
   const visuals: GenuiVisuals['visuals'] = [];
   const add = (visual: GenuiDrawing) => {
     const key = keyOf(visuals.length + 1);
@@ -237,7 +270,7 @@ export function extractGenuiVisuals(markup: string, keyOf: (n: number) => string
       end,
       make: () => {
         const captionText = caption ? plain(caption[1] ?? '') : '';
-        const alt = captionText || `Diagram ${visuals.length + 1}`;
+        const alt = captionText || labels.diagram(visuals.length + 1);
         let drawing: GenuiDrawing;
         try {
           drawing = { kind: 'drawing', svg: genuiSvgToSvg(source), source, alt };
@@ -251,7 +284,7 @@ export function extractGenuiVisuals(markup: string, keyOf: (n: number) => string
     });
   }
   // Only a finished block at the top level is one the page draws; an unfinished one stays code.
-  for (const fence of codeFences(text)) {
+  for (const fence of previews ? codeFences(text) : []) {
     if (!fence.closed || !fence.topLevel) continue;
     if (fence.language !== 'svg' || !/<svg[\s>]/.test(fence.body)) continue;
     const caption = CAPTION_AFTER.exec(text.slice(fence.end));
@@ -260,11 +293,11 @@ export function extractGenuiVisuals(markup: string, keyOf: (n: number) => string
       end: fence.end + (caption?.[0].length ?? 0),
       make: () => {
         const captionText = caption ? plain(caption[1] ?? '') : '';
-        const alt = captionText || 'SVG preview';
+        const alt = captionText || labels.svgPreview;
         // Plain SVG as written: no template is run, its braces are CSS, not expressions.
         const source = fence.body.trim();
         const key = add({ kind: 'drawing', svg: toValidSvg(source), source, alt });
-        return `\n**Preview:**\n\n${link(alt, key)}\n\n${captionText ? `*${captionText}*\n\n` : ''}`;
+        return `\n**${linkText(labels.preview)}:**\n\n${link(alt, key)}\n\n${captionText ? `*${captionText}*\n\n` : ''}`;
       },
     });
   }

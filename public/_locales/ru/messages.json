@@ -968,6 +968,20 @@
   "mdStopped": {
     "message": "Ответ остановлен, не дописан до конца."
   },
+  "mdDiagram": {
+    "message": "Рисунок $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdSvgPreview": {
+    "message": "Превью"
+  },
+  "mdSvgPreviewAlt": {
+    "message": "Превью SVG"
+  },
   "mdSeconds": {
     "message": "$ARG1$ с",
     "placeholders": {

@@ -1,5 +1,6 @@
 import { ChatgptAdapter } from '../adapters/chatgpt/adapter';
 import { CodedError } from '../shared/errors';
+import { t } from '../shared/i18n';
 import { handle } from '../shared/messages';
 import { coded, isAlive, listHandlers } from './common';
 import { mountPageButton } from './page-button';
@@ -22,6 +23,14 @@ if (!window.__aiChatExporterChatgptAlive?.()) {
     (input, init) => fetch(input, init),
     () => location.href,
     location.origin,
+    {
+      // The words drawings get in the note, in the extension's language like the rest of it.
+      visualLabels: {
+        diagram: (n) => t('mdDiagram', String(n)),
+        preview: t('mdSvgPreview'),
+        svgPreview: t('mdSvgPreviewAlt'),
+      },
+    },
   );
 
   handle('content', {

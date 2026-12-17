@@ -216,11 +216,21 @@ const SAFE_GLOBALS: Scope = Object.freeze({
   JSON: Object.freeze({ stringify: JSON.stringify }),
 });
 
+/** Each drawing's globals, made once per budget rather than at every name an expression reads. */
+const GLOBALS = new WeakMap<Budget, Scope>();
+
 /** The safe globals with an `Array` whose `from` is charged to this drawing's budget. */
-const globalsFor = (budget: Budget): Scope => ({
-  ...SAFE_GLOBALS,
-  Array: Object.freeze({ from: boundedFrom(budget), isArray: Array.isArray, of: Array.of }),
-});
+function globalsFor(budget: Budget): Scope {
+  let globals = GLOBALS.get(budget);
+  if (!globals) {
+    globals = Object.freeze({
+      ...SAFE_GLOBALS,
+      Array: Object.freeze({ from: boundedFrom(budget), isArray: Array.isArray, of: Array.of }),
+    });
+    GLOBALS.set(budget, globals);
+  }
+  return globals;
+}
 
 // ---------- tokens ----------
 

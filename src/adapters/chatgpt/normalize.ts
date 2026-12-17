@@ -14,7 +14,7 @@ import {
   type TextdocVersion,
 } from './canvas';
 import { assetPointerSchema, type RawConversation, type RawMessage } from './schema';
-import { extractGenuiVisuals } from './genui/visuals';
+import { ENGLISH_VISUAL_LABELS, extractGenuiVisuals, type VisualLabels } from './genui/visuals';
 import { cleanAnswer, sandboxPaths, sourcesOf, type Source } from './text';
 
 /**
@@ -52,6 +52,8 @@ export interface Normalized {
 export interface ChatgptContext {
   url: string;
   options: ConversationOptions;
+  /** The words drawings and previews get in the note; English when not given. */
+  visualLabels?: VisualLabels;
 }
 
 /** Content that is the platform's context for the model, not part of the chat. */
@@ -140,6 +142,15 @@ function turns(path: RawMessage[]): RawMessage[][] {
   return out;
 }
 
+/**
+ * Whether a reply was written as generative UI: ChatGPT marks those with
+ * `metadata.model_dil_v2` (docs/platforms-chatgpt.md, section 8).
+ */
+function isGenuiReply(m: RawMessage): boolean {
+  const metadata = m.metadata as Record<string, unknown>;
+  return metadata.model_dil_v2 !== undefined && metadata.model_dil_v2 !== null;
+}
+
 class Builder {
   readonly files = new Map<string, FileRef>();
   /** Numbers the drawings across the chat: diagram-01.png, diagram-02.png. */
@@ -151,6 +162,7 @@ class Builder {
     private readonly textdocs: ReadonlyMap<string, TextdocVersion>,
     /** The newest version of each document: other versions are left out unless all are kept. */
     private readonly latestTextdocs: ReadonlySet<string>,
+    private readonly visualLabels: VisualLabels = ENGLISH_VISUAL_LABELS,
   ) {}
 
   message(turn: RawMessage[]): Message {
@@ -261,7 +273,11 @@ class Builder {
       }
       if (type === 'text' || type === 'multimodal_text') {
         // Before cleanAnswer, which strips layout tags and with them the drawings' <text> labels.
-        const genui = extractGenuiVisuals(textParts(m), (n) => `${m.id}:visual:${n}`);
+        // An svg code block gets a drawn preview only where ChatGPT drew one: in a generative-UI reply.
+        const genui = extractGenuiVisuals(textParts(m), (n) => `${m.id}:visual:${n}`, {
+          previews: isGenuiReply(m),
+          labels: this.visualLabels,
+        });
         const raw = genui.text;
         const markdown = cleanAnswer(raw, {
           sources,
@@ -510,7 +526,7 @@ export function toConversation(raw: RawConversation, ctx: ChatgptContext): Norma
   const builders: Builder[] = [];
   const build = (path: RawMessage[], from: number) => {
     const { versions, latest } = replayTextdocs(path);
-    const builder = new Builder(ctx.options, versions, latest);
+    const builder = new Builder(ctx.options, versions, latest, ctx.visualLabels);
     builders.push(builder);
     return turns(path)
       .slice(from)

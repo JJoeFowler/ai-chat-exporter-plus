@@ -28,6 +28,7 @@ import {
   svgToPngDataUrl,
   type DrawingColors,
 } from './genui/raster';
+import type { VisualLabels } from './genui/visuals';
 import { Pacer } from './pacer';
 import { CHATGPT_ORIGIN, chatgptConversationId, chatgptProjectId } from './urls';
 
@@ -131,6 +132,7 @@ export class ChatgptAdapter implements PlatformAdapter {
 
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly pacer: Pacer;
+  private readonly visualLabels: VisualLabels | undefined;
 
   constructor(
     private readonly fetchFn: FetchLike,
@@ -139,9 +141,16 @@ export class ChatgptAdapter implements PlatformAdapter {
     {
       sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       minGapMs = MIN_GAP_MS,
-    }: { sleep?: (ms: number) => Promise<void>; minGapMs?: number } = {},
+      visualLabels,
+    }: {
+      sleep?: (ms: number) => Promise<void>;
+      minGapMs?: number;
+      /** The words drawings get in the note, in the extension's language; English without. */
+      visualLabels?: VisualLabels;
+    } = {},
   ) {
     this.sleep = sleep;
+    this.visualLabels = visualLabels;
     this.pacer = new Pacer(minGapMs, sleep);
   }
 
@@ -285,6 +294,7 @@ export class ChatgptAdapter implements PlatformAdapter {
     const { conversation, files, extracted } = toConversation(raw, {
       url: this.chatUrl(id),
       options,
+      ...(this.visualLabels ? { visualLabels: this.visualLabels } : {}),
     });
     if (raw.gizmo_id?.startsWith('g-p-')) {
       const project = await this.projectName(raw.gizmo_id);

@@ -968,6 +968,20 @@
   "mdStopped": {
     "message": "The answer stopped before it was finished."
   },
+  "mdDiagram": {
+    "message": "Diagram $ARG1$",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "mdSvgPreview": {
+    "message": "Preview"
+  },
+  "mdSvgPreviewAlt": {
+    "message": "SVG preview"
+  },
   "mdSeconds": {
     "message": "$ARG1$ s",
     "placeholders": {

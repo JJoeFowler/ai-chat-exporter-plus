@@ -24,7 +24,8 @@ const node = (n, parent, role, text) => ({
     content: { content_type: 'text', parts: [text] },
     status: 'finished_successfully',
     end_turn: role === 'assistant',
-    metadata: {},
+    // Every reply of the corpus is a generative-UI one, as ChatGPT marks them.
+    metadata: role === 'assistant' ? { model_dil_v2: { fallbackMarkdown: '' } } : {},
     recipient: 'all',
   },
 });
