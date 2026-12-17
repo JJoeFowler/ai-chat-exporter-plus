@@ -47,7 +47,7 @@ describe('genui stress corpus', () => {
 
       // Act: take the visuals out, timing it.
       const started = performance.now();
-      const { text, visuals } = extractGenuiVisuals(`Before.\n\n${markup}\n\nAfter.`, keyOf);
+      const { text, visuals } = extractGenuiVisuals(`Before.\n\n${markup}\n\nAfter.`, null, keyOf);
       const elapsed = performance.now() - started;
 
       // Assert: one source-only drawing holding the exact markup, the text around it kept, in time.
@@ -74,7 +74,7 @@ describe('genui stress corpus', () => {
     const markup = read('code-block-svg.md');
 
     // Act: take the visuals out.
-    const { text, visuals } = extractGenuiVisuals(markup, keyOf);
+    const { text, visuals } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: the code untouched at the start, then a single preview.
     expect(text.startsWith(markup)).toBe(true);
@@ -88,7 +88,7 @@ describe('genui stress corpus', () => {
     const markup = read('nested-fences.md');
 
     // Act: look for visuals.
-    const { text, visuals } = extractGenuiVisuals(markup, keyOf);
+    const { text, visuals } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: nothing taken, nothing changed.
     expect(visuals).toEqual([]);
@@ -101,7 +101,7 @@ describe('genui stress corpus', () => {
     const markup = read('mermaid-codeblock.md');
 
     // Act: process it.
-    const { text } = extractGenuiVisuals(markup, keyOf);
+    const { text } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: a mermaid fence holding the flowchart.
     expect(text).toMatch(/```mermaid\nflowchart TB\n/);

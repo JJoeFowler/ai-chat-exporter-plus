@@ -59,6 +59,23 @@ describe('DownloadsSink', () => {
     ]);
   });
 
+  // chrome.downloads sends cookies and follows redirects, which a restricted
+  // source must not; an export with files into Downloads is a ZIP, so none
+  // should come here, and one that did is refused rather than downloaded.
+  it('refuses a restricted URL source instead of downloading it', async () => {
+    const { deps, calls } = fakeDeps();
+    const sink = new DownloadsSink(deps, { root: [], conflictAction: 'overwrite' });
+
+    const write = sink.writeFile('Chat/files/p.jpg', {
+      kind: 'url',
+      url: 'https://images.openai.com/p',
+      restricted: true,
+    });
+
+    await expect(write).rejects.toMatchObject({ reason: 'RESTRICTED_URL' });
+    expect(calls.downloads).toEqual([]);
+  });
+
   it('writes every text with a neutral MIME type so Chrome keeps the extension', async () => {
     const { deps, calls } = fakeDeps();
     const sink = new DownloadsSink(deps, { root: [], conflictAction: 'uniquify' });

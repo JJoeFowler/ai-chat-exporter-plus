@@ -30,7 +30,9 @@ export type FileRef =
    * and saved as a PNG; or, when `sourceOnly`, its markup as the reply had it,
    * saved as inert text because its template could not be run.
    */
-  | { kind: 'drawing'; svg: string; source: string; sourceOnly?: true };
+  | { kind: 'drawing'; svg: string; source: string; sourceOnly?: true }
+  /** A picture from an image search: OpenAI's copy, and the original on its own site. */
+  | { kind: 'picture'; url: string; original: string | null };
 
 export interface ExtractedText {
   text: string;
@@ -153,8 +155,9 @@ function isGenuiReply(m: RawMessage): boolean {
 
 class Builder {
   readonly files = new Map<string, FileRef>();
-  /** Numbers the drawings across the chat: diagram-01.png, diagram-02.png. */
+  /** Numbers the drawings and pictures across the chat: diagram-01.png, web-image-01.jpg. */
   private drawings = 0;
+  private pictures = 0;
 
   constructor(
     private readonly options: ConversationOptions,
@@ -274,10 +277,12 @@ class Builder {
       if (type === 'text' || type === 'multimodal_text') {
         // Before cleanAnswer, which strips layout tags and with them the drawings' <text> labels.
         // An svg code block gets a drawn preview only where ChatGPT drew one: in a generative-UI reply.
-        const genui = extractGenuiVisuals(textParts(m), (n) => `${m.id}:visual:${n}`, {
-          previews: isGenuiReply(m),
-          labels: this.visualLabels,
-        });
+        const genui = extractGenuiVisuals(
+          textParts(m),
+          m.metadata.model_dil_v2,
+          (n) => `${m.id}:visual:${n}`,
+          { previews: isGenuiReply(m), labels: this.visualLabels },
+        );
         const raw = genui.text;
         const markdown = cleanAnswer(raw, {
           sources,
@@ -355,10 +360,10 @@ class Builder {
   }
 
   /**
-   * Drawings of a generative-UI reply, shown where they were in its text: one
-   * inline attachment each, whose source the adapter fills in by drawing it on
-   * the page. Names are numbered across the chat, so the files sort in reading
-   * order.
+   * Drawings and search pictures of a generative-UI reply, shown where they
+   * were in its text: one inline attachment each, whose source the adapter
+   * fills in (a drawing is drawn on the page, a picture read there). Names are
+   * numbered across the chat, so the files sort in reading order.
    */
   private visuals(
     visuals: ReturnType<typeof extractGenuiVisuals>['visuals'],
@@ -366,20 +371,31 @@ class Builder {
   ) {
     const two = (n: number) => String(n).padStart(2, '0');
     for (const { key, visual } of visuals) {
-      attachments.push({
-        id: key,
-        name: `diagram-${two(++this.drawings)}.png`,
-        mime: 'image/png',
-        origin: 'image',
-        source: null,
-        inline: true,
-      });
-      this.files.set(key, {
-        kind: 'drawing',
-        svg: visual.svg,
-        source: visual.source,
-        ...(visual.sourceOnly ? { sourceOnly: true as const } : {}),
-      });
+      if (visual.kind === 'drawing') {
+        attachments.push({
+          id: key,
+          name: `diagram-${two(++this.drawings)}.png`,
+          mime: 'image/png',
+          origin: 'image',
+          source: null,
+          inline: true,
+        });
+        this.files.set(key, {
+          kind: 'drawing',
+          svg: visual.svg,
+          source: visual.source,
+          ...(visual.sourceOnly ? { sourceOnly: true as const } : {}),
+        });
+      } else {
+        attachments.push({
+          id: key,
+          name: `web-image-${two(++this.pictures)}.${visual.extension}`,
+          origin: 'image',
+          source: null,
+          inline: true,
+        });
+        this.files.set(key, { kind: 'picture', url: visual.url, original: visual.original });
+      }
     }
   }
 

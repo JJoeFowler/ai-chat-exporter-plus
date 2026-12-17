@@ -4,11 +4,12 @@ import { canUseFolders, loadFolderHandle } from '../sinks/folder-handle';
 import { checkFolder, FolderWriter } from '../sinks/folder-writer';
 import {
   failureReason,
+  FileWriteError,
   keepPrefetched,
   sourceBlob,
   type TransferableSource,
 } from '../sinks/source';
-import { imageTypeOf } from '../util/image-type';
+import { imageTypeOf, type SniffResult } from '../util/image-type';
 import { ArchiveStore } from './archive-store';
 import { docxBlob, forWrite } from './word-notes';
 
@@ -51,8 +52,29 @@ async function attempt(action: () => Promise<void>): Promise<WriteReply> {
  * The image type of the file at `url`. With `keep`, the whole file is downloaded
  * and kept for the write that follows (into a folder or a ZIP, both from here), so
  * it is fetched once; otherwise only its first bytes are read and the rest dropped.
+ * A restricted source (sinks/types.ts) is always read whole by its own rules, the
+ * check of its bytes included, before anything is kept; an answer refused by
+ * them comes back as `refused`, so the file is marked unavailable, not saved.
  */
-async function sniff(url: string, keep: boolean): Promise<string | null> {
+async function sniff(url: string, keep: boolean, restricted: boolean): Promise<SniffResult> {
+  if (restricted) {
+    try {
+      const blob = await sourceBlob({ kind: 'url', url, restricted: true });
+      if (keep) keepPrefetched(url, blob, true);
+      return { mime: blob.type || null };
+    } catch (error) {
+      if (error instanceof FileWriteError && error.reason === 'PICTURE_TOO_LARGE')
+        return { mime: null, refused: 'too-large' };
+      if (error instanceof FileWriteError && error.reason === 'NOT_A_PICTURE')
+        return { mime: null, refused: 'not-a-picture' };
+      return { mime: null };
+    }
+  }
+  return { mime: await sniffAny(url, keep) };
+}
+
+/** `sniff` for an ordinary source: its type, or null when unknown or unreadable. */
+async function sniffAny(url: string, keep: boolean): Promise<string | null> {
   try {
     if (keep) {
       const blob = await sourceBlob({ kind: 'url', url });
@@ -79,7 +101,7 @@ async function sniff(url: string, keep: boolean): Promise<string | null> {
 }
 
 handle('offscreen', {
-  'file:sniff': async ({ url, keep }) => ({ mime: await sniff(url, keep) }),
+  'file:sniff': ({ url, keep, restricted }) => sniff(url, keep, restricted === true),
   'blob:create': ({ text, mime }) => ({
     url: URL.createObjectURL(new Blob([text], { type: mime })),
   }),

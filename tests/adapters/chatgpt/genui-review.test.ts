@@ -1,11 +1,13 @@
 /**
- * The fixes from the first review of the generative-UI change: what a
- * model-written template may do and how much, how a template is read as Svelte
- * and SVG read it, and code that must stay code. Each test says what went
- * wrong before, most of them found by running ChatGPT's own drawings through
- * the code (tests/fixtures/chatgpt/genui-corpus).
+ * The fixes from the review of the generative-UI change (pull request #1 on
+ * the fork): what a model-written template may do and how much, how a
+ * template is read as Svelte and SVG read it, code that must stay code, and
+ * where search pictures come from and go. Each test says what went wrong
+ * before, most of them found by running ChatGPT's own drawings through the
+ * code (tests/fixtures/chatgpt/genui-corpus).
  */
 import { describe, expect, it } from 'vitest';
+import { ChatgptAdapter } from '../../../src/adapters/chatgpt/adapter';
 import {
   drawingBudget,
   evalExpr,
@@ -13,9 +15,35 @@ import {
   type Budget,
 } from '../../../src/adapters/chatgpt/genui/expr';
 import { expandTemplate, toValidSvg } from '../../../src/adapters/chatgpt/genui/svg';
-import { extractGenuiVisuals } from '../../../src/adapters/chatgpt/genui/visuals';
+import { extractGenuiVisuals, isPictureUrl } from '../../../src/adapters/chatgpt/genui/visuals';
+import { codeFences, flattenLayout } from '../../../src/adapters/chatgpt/text';
+import type { RawGenui } from '../../../src/adapters/chatgpt/schema';
+import type { FetchLike } from '../../../src/util/http';
+import { chatgptServer, loadConversations, ORIGIN } from './server';
 
+const GENUI = '00000000-0000-4000-8000-000000000060';
+const PICTURE = 'https://images.openai.com/static-rsc-4/test-ruler?purpose=fullsize';
 const keyOf = (n: number) => `m:${n}`;
+
+/** Search-picture metadata with one component result holding these pictures. */
+const pictures = (...urls: [string, string?][]): RawGenui => ({
+  appData: {
+    opGenui: {
+      componentResults: {
+        a: {
+          state: {
+            images: urls.map(([content_url, title]) => ({
+              content_url,
+              original_content_url: 'https://example.org/p.png',
+              title: title ?? null,
+              refs: [],
+            })),
+          },
+        },
+      },
+    },
+  },
+});
 
 describe('genui expressions after review', () => {
   // ChatGPT writes `score > 0 ? .38 : .14` all the time. Read as optional
@@ -204,7 +232,7 @@ describe('genui visuals in a reply after review', () => {
     ].join('\n');
 
     // Act: look for visuals.
-    const { text, visuals } = extractGenuiVisuals(markup, keyOf);
+    const { text, visuals } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: nothing taken, nothing changed.
     expect(visuals).toEqual([]);
@@ -212,7 +240,7 @@ describe('genui visuals in a reply after review', () => {
   });
 
   // ChatGPT shows a top-level svg code block drawn, with a toggle to its code.
-  // The export keeps the code and adds the drawing under it as a preview.
+  // The export keeps the code and adds the picture under it, as Joe asked.
   it('keeps a top-level svg code block and adds its preview after it', () => {
     // Arrange: a code block whose CSS braces are not template expressions.
     const markup = [
@@ -224,7 +252,7 @@ describe('genui visuals in a reply after review', () => {
     ].join('\n');
 
     // Act: take the visuals out.
-    const { text, visuals } = extractGenuiVisuals(markup, keyOf);
+    const { text, visuals } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: the code is still there, then the preview, then the rest.
     expect(text).toContain('```svg\n<svg viewBox="0 0 10 10"><style>.a { fill: red; }</style>');
@@ -241,7 +269,7 @@ describe('genui visuals in a reply after review', () => {
     const markup = '<svg viewBox="0 0 2 2"><svg x="1"><rect/></svg><circle/></svg> after';
 
     // Act: take it out.
-    const { text, visuals } = extractGenuiVisuals(markup, keyOf);
+    const { text, visuals } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: one drawing holding both parts, and only the text after it left.
     expect(visuals).toHaveLength(1);
@@ -258,10 +286,177 @@ describe('genui visuals in a reply after review', () => {
       'A chart:\n\n<CodeBlock language="mermaid">flowchart TB\n  A --> B</CodeBlock>\n\nEnd.';
 
     // Act: process the reply.
-    const { text } = extractGenuiVisuals(markup, keyOf);
+    const { text } = extractGenuiVisuals(markup, null, keyOf);
 
     // Assert: a fenced mermaid block in its place.
     expect(text).toContain('```mermaid\nflowchart TB\n  A --> B\n```');
     expect(text).not.toContain('CodeBlock');
+  });
+
+  // Two image components with prose between them: both pictures used to land
+  // at the first, and the second paragraph lost its picture.
+  it('places each picture at its own image component by index', () => {
+    // Arrange: two components, prose between, two pictures in one component result.
+    const markup = 'First <AsyncImage index={0} /> about A.\n\nThen <Image index={1} /> about B.';
+    const genui = pictures(
+      ['https://images.openai.com/a', 'A'],
+      ['https://images.openai.com/b', 'B'],
+    );
+
+    // Act: take the visuals out.
+    const { text } = extractGenuiVisuals(markup, genui, keyOf);
+
+    // Assert: A before "about A", B before "about B", no tags left.
+    expect(text).toMatch(
+      /First\s+!\[A\]\(cc-attachment:m:1\)\s+about A\.[\s\S]*Then\s+!\[B\]\(cc-attachment:m:2\)\s+about B\./,
+    );
+    expect(text).not.toMatch(/Image/);
+  });
+
+  // A self-closing tag followed later by a paired one used to swallow the
+  // text between them.
+  it('never lets a self-closing image tag swallow the text up to a later closing tag', () => {
+    // Arrange: a self-closing tag, text, then a paired tag.
+    const markup = 'One <AsyncImage index={0} /> keep this <AsyncImage index={1}></AsyncImage> end';
+    const genui = pictures(['https://images.openai.com/a'], ['https://images.openai.com/b']);
+
+    // Act: take the visuals out.
+    const { text } = extractGenuiVisuals(markup, genui, keyOf);
+
+    // Assert: the text between the tags survives.
+    expect(text).toContain('keep this');
+  });
+
+  // Only OpenAI's copies may be fetched: a picture without one becomes a plain
+  // link to where it came from, and nothing else is ever requested.
+  it('downloads only from images.openai.com and links any other picture instead', () => {
+    // Arrange: an unrelated host, a lookalike host, and a real copy.
+    const genui = pictures(
+      ['https://example.com/a.png', 'Elsewhere'],
+      ['https://images.openai.com.evil.example/b.png', 'Lookalike'],
+      ['https://images.openai.com/c', 'Real'],
+    );
+
+    // Act: take the visuals out.
+    const { text, visuals } = extractGenuiVisuals('Pictures:', genui, keyOf);
+
+    // Assert: one picture to save, two plain links to the originals.
+    expect(visuals.map((v) => v.visual)).toMatchObject([
+      { kind: 'picture', url: 'https://images.openai.com/c' },
+    ]);
+    expect(text).toContain('[Elsewhere](<https://example.org/p.png>)');
+    expect(text).toContain('[Lookalike](<https://example.org/p.png>)');
+    expect([
+      isPictureUrl('https://user:pw@images.openai.com/x'),
+      isPictureUrl('http://images.openai.com/x'),
+    ]).toEqual([false, false]);
+  });
+});
+
+describe('flattenLayout after review', () => {
+  // A fence toggled on any ``` line, so a ``` example inside a ```` block
+  // ended it, and the layout cleanup then stripped <text> from the example.
+  it('keeps nested fences and code inside layout blocks exactly', () => {
+    // Arrange: a four-backtick block with an svg example, and a code block inside a box.
+    const markdown = [
+      '````md',
+      '```svg',
+      '<svg><text>Keep</text></svg>',
+      '```',
+      '````',
+      '<box>',
+      '  ```js',
+      '  const a = 1;',
+      '  ```',
+      '</box>',
+    ].join('\n');
+
+    // Act: flatten the layout.
+    const out = flattenLayout(markdown);
+
+    // Assert: the example intact, and the boxed code still a code block.
+    expect(out).toContain('```svg\n<svg><text>Keep</text></svg>\n```\n````');
+    expect(out).toContain('```js\n  const a = 1;\n```');
+    expect(codeFences(out).map((f) => f.language)).toEqual(['md', 'js']);
+  });
+});
+
+describe('ChatgptAdapter search pictures after review', () => {
+  /** The fake chatgpt.com, with images.openai.com answering the picture with `reply`. */
+  const adapterWith = (reply: () => Promise<Response>) => {
+    const server = chatgptServer(loadConversations('conversation-genui'));
+    const fetchFn: FetchLike = (url, init) =>
+      url === PICTURE ? reply() : server.fetchFn(url, init);
+    return new ChatgptAdapter(fetchFn, () => `${ORIGIN}/`, ORIGIN, { minGapMs: 0 });
+  };
+  const webp = new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80]);
+
+  // OpenAI's copy can be a different format from the original's extension;
+  // Word decides by extension whether it can show a picture.
+  it('names a picture after the type its bytes really are', async () => {
+    // Arrange: WebP bytes for a picture whose original ends in .gif.
+    const gpt = adapterWith(() => Promise.resolve(new Response(webp)));
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: a .webp file with the WebP type.
+    expect(c.messages[3]?.attachments[0]).toMatchObject({
+      name: 'web-image-01.webp',
+      mime: 'image/webp',
+    });
+  });
+
+  // images.openai.com may serve AVIF; it is a picture, not an unknown answer.
+  it('saves an AVIF picture as .avif', async () => {
+    // Arrange: the start of an AVIF file (an ISO media box whose brand is avif).
+    const avif = new Uint8Array([0, 0, 0, 28, 102, 116, 121, 112, 97, 118, 105, 102]);
+    const gpt = adapterWith(() => Promise.resolve(new Response(avif)));
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: an .avif file with the AVIF type.
+    expect(c.messages[3]?.attachments[0]).toMatchObject({
+      name: 'web-image-01.avif',
+      mime: 'image/avif',
+    });
+  });
+
+  // An error page served with a success status must not be saved as a picture.
+  it('marks an answer that is not a picture unavailable', async () => {
+    // Arrange: an HTML page in place of the picture.
+    const gpt = adapterWith(() => Promise.resolve(new Response('<html>no</html>')));
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: no source, with the reason.
+    const picture = c.messages[3]?.attachments[0];
+    expect(picture?.source).toBeNull();
+    expect(picture?.note).toBe('unavailable');
+    expect(picture?.unavailableReason).toContain('did not return a picture');
+  });
+
+  // A huge picture is not buffered on the page; it goes as its link.
+  // A picture past the limit is not saved anywhere: the sink reads by the
+  // same rules and would refuse it too, so it is unavailable with its reason.
+  it('marks a picture bigger than the limit unavailable', async () => {
+    // Arrange: a reply that declares 50 MB.
+    const gpt = adapterWith(() =>
+      Promise.resolve(
+        new Response(webp, { headers: { 'content-length': String(50 * 1024 * 1024) } }),
+      ),
+    );
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: no source, and the reason the note gives.
+    expect(c.messages[3]?.attachments[0]).toMatchObject({
+      source: null,
+      note: 'unavailable',
+      unavailableReason: 'The picture is larger than 10 MB',
+    });
   });
 });

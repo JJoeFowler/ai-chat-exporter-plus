@@ -202,7 +202,20 @@ class DocxWriter {
         }
         case 'image': {
           const image = token as Tokens.Image;
-          out += this.picture(image.href, image.text) ?? this.run(image.text, style);
+          const picture = this.picture(image.href, image.text);
+          if (picture) {
+            out += picture;
+            break;
+          }
+          // Word cannot show it (webp, svg, a drawing kept as text): link the saved file instead.
+          const target = safeHref(image.href);
+          const text = this.run(
+            image.text || image.href,
+            target ? { ...style, link: true } : style,
+          );
+          out += target
+            ? `<w:hyperlink r:id="${this.rel('hyperlink', target, true)}">${text}</w:hyperlink>`
+            : text;
           break;
         }
         case 'checkbox':

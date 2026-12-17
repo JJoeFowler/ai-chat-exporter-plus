@@ -1,6 +1,7 @@
 import type { DownloadRequest, DownloadResult } from '../background/downloader';
 import type { SavedLocation } from '../shared/messages';
 import { textMime, type ExportSink, type FileSource } from './types';
+import { FileWriteError } from './source';
 
 export interface DownloadsSinkDeps {
   download(request: DownloadRequest): Promise<DownloadResult>;
@@ -67,6 +68,9 @@ export class DownloadsSink implements ExportSink {
   async writeFile(path: string, source: FileSource): Promise<void> {
     switch (source.kind) {
       case 'url':
+        // chrome.downloads follows redirects and sends cookies, which a restricted
+        // source must not; none comes here, as an export with files into Downloads is a ZIP.
+        if (source.restricted) throw new FileWriteError('RESTRICTED_URL');
         return this.download(path, source.url);
       case 'text': {
         // Chrome changes a file's extension to match a known MIME type (a .jsx served as

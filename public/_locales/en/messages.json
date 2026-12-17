@@ -1074,6 +1074,15 @@
       }
     }
   },
+  "failPictureAccess": {
+    "message": "allow images.openai.com in the options to save this picture"
+  },
+  "failPictureTooLarge": {
+    "message": "the picture is larger than 10 MB"
+  },
+  "failNotPicture": {
+    "message": "images.openai.com did not return a picture"
+  },
   "mdOtherBranches": {
     "message": "Other branches"
   },
@@ -1894,6 +1903,12 @@
   "optionsClaudeBranchesAll": {
     "message": "All branches"
   },
+  "optionsChatgptPictures": {
+    "message": "Pictures from ChatGPT image searches"
+  },
+  "optionsChatgptPicturesHint": {
+    "message": "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself. When it cannot, a picture is saved only if access is allowed here, whatever the destination: an export with files into Downloads is a ZIP too."
+  },
   "optionsDrawingColors": {
     "message": "Colours of ChatGPT drawings"
   },
@@ -1905,6 +1920,15 @@
   },
   "optionsDrawingColorsDark": {
     "message": "Dark"
+  },
+  "optionsChatgptPicturesAllow": {
+    "message": "Allow images.openai.com"
+  },
+  "optionsChatgptPicturesAllowed": {
+    "message": "Allowed: pictures from ChatGPT image searches are saved everywhere."
+  },
+  "optionsChatgptPicturesRefused": {
+    "message": "Chrome gave no access to images.openai.com."
   },
   "optionsSectionShortcut": {
     "message": "Keyboard shortcut"

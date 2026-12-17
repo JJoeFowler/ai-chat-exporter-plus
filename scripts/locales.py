@@ -416,6 +416,18 @@ STRINGS = {
     "failNetwork": ("network or server error", "ошибка сети или сервера"),
     "failFile": ("could not write the file ($1)", "не удалось записать файл ($1)"),
     "failOther": ("$1", "$1"),
+    "failPictureAccess": (
+        "allow images.openai.com in the options to save this picture",
+        "разрешите images.openai.com в настройках, чтобы сохранить эту картинку",
+    ),
+    "failPictureTooLarge": (
+        "the picture is larger than 10 MB",
+        "картинка больше 10 МБ",
+    ),
+    "failNotPicture": (
+        "images.openai.com did not return a picture",
+        "images.openai.com вернул не картинку",
+    ),
     "mdOtherBranches": ("Other branches", "Другие ветки"),
     "mdRecompressed": ("re-encoded by the service, full size", "пережато сервисом, полный размер"),
     "mdPreview": (
@@ -781,10 +793,27 @@ STRINGS = {
     "optionsClaudeBranches": ("Branches (Claude, Grok, ChatGPT, DeepSeek, Qwen)", "Ветки (Claude, Grok, ChatGPT, DeepSeek, Qwen)"),
     "optionsClaudeBranchesActive": ("Only the branch you see", "Только видимая ветка"),
     "optionsClaudeBranchesAll": ("All branches", "Все ветки"),
+    "optionsChatgptPictures": (
+        "Pictures from ChatGPT image searches",
+        "Картинки из поиска изображений ChatGPT",
+    ),
+    "optionsChatgptPicturesHint": (
+        "ChatGPT keeps them on images.openai.com. The chat page can usually read them itself. When it cannot, a picture is saved only if access is allowed here, whatever the destination: an export with files into Downloads is a ZIP too.",
+        "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама. Если не может, картинка сохранится, только если здесь разрешён доступ, куда бы ни шёл экспорт: экспорт с файлами в «Загрузки» — это тоже ZIP.",
+    ),
     "optionsDrawingColors": ("Colours of ChatGPT drawings", "Цвета рисунков ChatGPT"),
     "optionsDrawingColorsChat": ("As in the chat", "Как в чате"),
     "optionsDrawingColorsLight": ("Light", "Светлые"),
     "optionsDrawingColorsDark": ("Dark", "Тёмные"),
+    "optionsChatgptPicturesAllow": ("Allow images.openai.com", "Разрешить images.openai.com"),
+    "optionsChatgptPicturesAllowed": (
+        "Allowed: pictures from ChatGPT image searches are saved everywhere.",
+        "Разрешено: картинки из поиска изображений ChatGPT сохраняются всегда.",
+    ),
+    "optionsChatgptPicturesRefused": (
+        "Chrome gave no access to images.openai.com.",
+        "Chrome не дал доступ к images.openai.com.",
+    ),
     "optionsSectionShortcut": ("Keyboard shortcut", "Горячая клавиша"),
     "optionsShortcutCurrent": ("Save the current chat: $1", "Сохранить текущий чат: $1"),
     "optionsShortcutChange": ("Change in Chrome settings", "Изменить в настройках Chrome"),

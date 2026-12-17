@@ -6,7 +6,7 @@
   "conversation_id": "00000000-0000-4000-8000-000000000060",
   "gizmo_id": null,
   "is_archived": false,
-  "current_node": "00000000-0000-4000-8000-000000000062",
+  "current_node": "00000000-0000-4000-8000-000000000064",
   "mapping": {
     "client-created-root": {
       "id": "client-created-root",
@@ -75,6 +75,88 @@
         "channel": null
       },
       "parent": "00000000-0000-4000-8000-000000000061",
+      "children": [
+        "00000000-0000-4000-8000-000000000063"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000063": {
+      "id": "00000000-0000-4000-8000-000000000063",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000063",
+        "author": {
+          "role": "user",
+          "name": null,
+          "metadata": {}
+        },
+        "create_time": 1792100099,
+        "update_time": null,
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "Show me a photo of a ruler."
+          ]
+        },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "weight": 1.0,
+        "metadata": {},
+        "recipient": "all",
+        "channel": null
+      },
+      "parent": "00000000-0000-4000-8000-000000000062",
+      "children": [
+        "00000000-0000-4000-8000-000000000064"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000064": {
+      "id": "00000000-0000-4000-8000-000000000064",
+      "message": {
+        "id": "00000000-0000-4000-8000-000000000064",
+        "author": {
+          "role": "assistant",
+          "name": null,
+          "metadata": {}
+        },
+        "create_time": 1792100100,
+        "update_time": null,
+        "content": {
+          "content_type": "text",
+          "parts": [
+            "A ruler of the kind you mean:\n\n<box gap={1}>\n  <AsyncImage index={0} />\n</box>\n\nIts marks are evenly spaced."
+          ]
+        },
+        "status": "finished_successfully",
+        "end_turn": true,
+        "weight": 1.0,
+        "metadata": {
+          "model_slug": "gpt-6",
+          "model_dil_v2": {
+            "appData": {
+              "opGenui": {
+                "componentResults": {
+                  "00000000-0000-4000-8000-000000000065": {
+                    "state": {
+                      "images": [
+                        {
+                          "url": "https://example.org/ruler.html",
+                          "content_url": "https://images.openai.com/static-rsc-4/test-ruler?purpose=fullsize",
+                          "thumbnail_url": "https://images.openai.com/static-rsc-4/test-ruler-thumb?purpose=inline",
+                          "original_content_url": "https://example.org/images/ruler.gif",
+                          "title": "A wooden ruler marked in centimetres",
+                          "save_target": "image"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "recipient": "all",
+        "channel": null
+      },
+      "parent": "00000000-0000-4000-8000-000000000063",
       "children": []
     }
   }

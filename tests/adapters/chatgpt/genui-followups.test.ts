@@ -101,7 +101,7 @@ describe('words in the note language', () => {
     const markup = `<svg viewBox="0 0 4 4"><rect width="4" height="4"/></svg>\n\n${SVG_BLOCK}`;
 
     // Act: take the visuals out with Russian words.
-    const { text: out } = extractGenuiVisuals(markup, (n) => `m:${n}`, { labels: russian });
+    const { text: out } = extractGenuiVisuals(markup, null, (n) => `m:${n}`, { labels: russian });
 
     // Assert: the Russian words, and no English ones.
     expect(out).toContain('![Рисунок 1](cc-attachment:m:1)');

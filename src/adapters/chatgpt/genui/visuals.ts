@@ -1,6 +1,6 @@
 /**
- * Drawings in ChatGPT's generative-UI replies, which the page shows but the
- * reply's Markdown does not hold as images (seen 2026-12-15;
+ * Drawings and pictures in ChatGPT's generative-UI replies, which the page
+ * shows but the reply's Markdown does not hold as images (seen 2026-12-15;
  * docs/platforms-chatgpt.md, section 8):
  *
  * - `<svg>` drawings written inline in the layout markup, often followed by a
@@ -8,18 +8,25 @@
  * - a code block marked `svg` at the top level of a reply, which the page
  *   shows drawn, with a toggle to its code. The code stays and a preview of
  *   it follows the block.
+ * - pictures from an image search, kept in
+ *   `metadata.model_dil_v2.appData.opGenui.componentResults.<id>.state.images`
+ *   with OpenAI's copy (`content_url`) and the original (`original_content_url`).
+ *   They become image files placed where their image component was, or after
+ *   the reply when that cannot be told.
  *
- * Code is never touched: an `<svg>` inside a fenced code block, an inline code
- * span or a canvas is an example to keep, not a visual. ChatGPT's own
- * `<CodeBlock language="…">` tag becomes a fenced code block first
- * (`codeBlockTags` in ../text), so its contents are protected the same way.
+ * Code is never touched: an `<svg>` or an image tag inside a fenced code
+ * block, an inline code span or a canvas is an example to keep, not a
+ * visual. ChatGPT's own `<CodeBlock language="…">` tag becomes a fenced
+ * code block first (`codeBlockTags` in ../text), so its contents are
+ * protected the same way.
  *
  * Each visual is marked in the text as `![alt](cc-attachment:<id>)`; the
  * renderer swaps that for the saved file's path. This runs on the reply's raw
  * text, before `cleanAnswer`, because the cleanup strips layout tags line by
  * line and would take the drawings' `<text>` labels with them.
  */
-import { codeBlockTags, codeFences, codeRanges } from '../text';
+import type { RawGenui } from '../schema';
+import { codeBlockTags, codeFences, codeRanges, inCode } from '../text';
 import { matchBrace } from './expr';
 import { genuiSvgToSvg, toValidSvg } from './svg';
 
@@ -29,6 +36,9 @@ import { genuiSvgToSvg, toValidSvg } from './svg';
  * does not import platform code.
  */
 export const INLINE_SCHEME = 'cc-attachment:';
+
+/** Where search pictures are read from: OpenAI's own copies, and nowhere else. */
+export const PICTURE_ORIGIN = 'https://images.openai.com';
 
 /** A drawing taken out of a reply, ready to be drawn into a PNG. */
 export interface GenuiDrawing {
@@ -49,6 +59,22 @@ export interface GenuiDrawing {
   /** The caption the page showed under it, or "Diagram N" when it had none. */
   alt: string;
 }
+
+/** A picture an image search put in a reply. */
+export interface GenuiPicture {
+  kind: 'picture';
+  /** OpenAI's copy of the picture, always on images.openai.com (`isPictureUrl`). */
+  url: string;
+  /** The picture on its own site: kept for the record, never fetched. */
+  original: string | null;
+  /** The picture's title as plain text, or "Image" when it had none. */
+  alt: string;
+  /** A first guess at the file extension, from the original's URL, else `jpg`; the adapter corrects it from the bytes. */
+  extension: string;
+}
+
+/** Either kind of visual. */
+export type GenuiVisual = GenuiDrawing | GenuiPicture;
 
 /** What `extractGenuiVisuals` gives back for one reply. */
 /** The words the extractor writes into a note, in the note's language. */
@@ -83,7 +109,7 @@ export interface GenuiVisuals {
   /** The reply's text with every visual replaced by an inline image link. */
   text: string;
   /** In order of appearance; `key` is unique within the message. */
-  visuals: { key: string; visual: GenuiDrawing }[];
+  visuals: { key: string; visual: GenuiVisual }[];
 }
 
 /**
@@ -103,17 +129,130 @@ const SVG_OPEN = /<svg(?=[\s/>])/g;
  */
 const INSIDE_SVG = /<!--|<!\[CDATA\[|<\/svg\s*>|<svg(?=[\s/>])|<[A-Za-z]|\{/g;
 
-/** Any tag, to take markup out of a caption. */
+/**
+ * A JSX component tag that shows pictures: `<AsyncImage …/>`, `<ImageGallery …/>`,
+ * `<Image …/>`, a capitalised name containing `Image`. Its attributes (group 2)
+ * may be quoted strings or `{…}` expressions, either of which can hold a `>`.
+ * A self-closing tag ends at its `/>`; any other runs to its own closing tag,
+ * so a self-closing tag can never swallow the text up to a later one.
+ */
+const PICTURE_TAG =
+  /<((?=[A-Z])[A-Za-z]*Image[A-Za-z]*)\b((?:[^>"{]|"[^"]*"|\{[^}]*\})*?)(?:\/>|>(?:[\s\S]*?<\/\1>)?)/g;
+
+/**
+ * The `ref` of an image component, `ref="turn773278image0"` (or as a JSX
+ * string): the search result it shows, matched against each picture's `refs`.
+ * This is how ChatGPT writes its image tags (seen 2026-12-16).
+ */
+const PICTURE_REF = /\bref=(?:"([^"]*)"|\{\s*["'`]([^"'`]*)["'`]\s*\})/;
+
+/** The `index={n}` of an image component: which picture of the one list it shows, when it has no `ref`. */
+const PICTURE_INDEX = /\bindex=\{\s*(\d+)\s*\}/;
+
+/**
+ * Picture file extensions that are kept as the first guess when the original's
+ * URL ends in one: the ones `util/image-type.ts` can confirm from the bytes. SVG
+ * is not among them: a picture is never saved as an .svg, which would open as a
+ * live document.
+ */
+const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif'];
+
+/**
+ * A file extension at the end of a URL's path: a dot and three or four letters
+ * or digits, followed by the query, the fragment or the end.
+ */
+const URL_EXTENSION = /\.([a-z0-9]{3,4})(?:[?#]|$)/i;
+
+/** Any tag, to take markup out of a caption or a title. */
 const ANY_TAG = /<[^>]*>/g;
 
-/** Text without tags and with its whitespace collapsed, for a caption used as link text. */
+/** Text without tags and with its whitespace collapsed, for a caption or a title used as link text. */
 const plain = (s: string) => s.replace(ANY_TAG, '').replace(/\s+/g, ' ').trim();
+
+/** Whether `value` is an address on images.openai.com with no user name or password in it. */
+export function isPictureUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.origin === PICTURE_ORIGIN && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
 
 /** Link text with its brackets and backslashes escaped, so it cannot end the link text early. */
 const linkText = (s: string) => s.replace(/([\\[\]])/g, '\\$1');
 
 /** The inline image link for a visual: `![alt](cc-attachment:key)`. */
 const link = (alt: string, key: string) => `![${linkText(alt)}](${INLINE_SCHEME}${key})`;
+
+/**
+ * One entry of an image component's list, kept in its place so that
+ * `index={n}` always means the n-th entry the reply had: a picture to save
+ * (it has an OpenAI copy), a plain link to its original (it has only that),
+ * or nothing at all (it has neither).
+ */
+export type PictureSlot = (
+  { kind: 'picture'; picture: GenuiPicture } | { kind: 'link'; markdown: string } | { kind: 'none' }
+) & {
+  /** The search results it is, as the reply's image tags name them (`turn773278image0`). */
+  refs: string[];
+};
+
+/** What a reply's image search found: each component result's list, every entry in its place. */
+export interface GenuiPictures {
+  groups: PictureSlot[][];
+}
+
+/**
+ * The pictures the reply's image components resolved to, from the metadata as
+ * schema.ts parsed it (`model_dil_v2`), kept per component result and in
+ * order, entries without an OpenAI copy included (`PictureSlot`). Only
+ * OpenAI's copy (`content_url` on images.openai.com) is ever downloaded; a
+ * picture without one becomes a plain link to its original, so nothing here
+ * reaches any other host.
+ */
+export function genuiPictures(genui: RawGenui | null | undefined): GenuiPictures {
+  const results = genui?.appData?.opGenui?.componentResults ?? {};
+  const out: GenuiPictures = { groups: [] };
+  for (const result of Object.values(results)) {
+    const images = result.state?.images;
+    if (!images?.length) continue;
+    out.groups.push(
+      images.map((image): PictureSlot => {
+        const original = image.original_content_url || null;
+        const alt = plain(image.title ?? '') || 'Image';
+        const url = image.content_url ?? '';
+        const refs = image.refs.flatMap((r) =>
+          r.turn_index !== null &&
+          r.turn_index !== undefined &&
+          r.ref_type &&
+          r.ref_index !== null &&
+          r.ref_index !== undefined
+            ? [`turn${r.turn_index}${r.ref_type}${r.ref_index}`]
+            : [],
+        );
+        if (!isPictureUrl(url)) {
+          return original && /^https?:\/\//i.test(original)
+            ? { kind: 'link', markdown: `[${linkText(alt)}](<${original}>)`, refs }
+            : { kind: 'none', refs };
+        }
+        const ext = URL_EXTENSION.exec(original ?? '')?.[1]?.toLowerCase() ?? '';
+        return {
+          kind: 'picture',
+          refs,
+          picture: {
+            kind: 'picture',
+            url,
+            original: original && original !== url ? original : null,
+            alt,
+            extension: PICTURE_EXTENSIONS.includes(ext) ? ext.replace('jpeg', 'jpg') : 'jpg',
+          },
+        };
+      }),
+    );
+  }
+  return out;
+}
 
 /** Where a tag ends (just after its `>`, and whether it closed itself with `/>`), or how scanning goes on. */
 type TagEnd =
@@ -237,7 +376,7 @@ interface Edit {
 }
 
 /**
- * Takes the drawings out of one reply's markup. `keyOf(n)` names
+ * Takes the drawings and pictures out of one reply's markup. `keyOf(n)` names
  * the n-th visual of the message (n from 1) and must be stable for the message.
  *
  * Each drawing, with a caption right after it, becomes a link and the caption
@@ -245,14 +384,18 @@ interface Edit {
  * source-only drawing (`sourceOnly`), so the cleanup never mangles it. A
  * top-level `svg` code block keeps its code, followed by a preview of it when
  * `previews` is on (a generative-UI reply). `labels` are the words it writes.
+ * Each picture goes where the image component that names it stood: by
+ * `ref`, or by `index={n}` when the reply has a single list; pictures that
+ * cannot be placed that way go after the reply, so none is lost.
  */
 export function extractGenuiVisuals(
   markup: string,
+  genui: RawGenui | null | undefined,
   keyOf: (n: number) => string,
   { previews = true, labels = ENGLISH_VISUAL_LABELS }: VisualOptions = {},
 ): GenuiVisuals {
   const visuals: GenuiVisuals['visuals'] = [];
-  const add = (visual: GenuiDrawing) => {
+  const add = (visual: GenuiVisual) => {
     const key = keyOf(visuals.length + 1);
     visuals.push({ key, visual });
     return key;
@@ -309,6 +452,45 @@ export function extractGenuiVisuals(
     last = edit.end;
   }
   text = out + text.slice(last);
+
+  // Pictures: each at its own image component when that can be told, the rest after the reply.
+  const { groups } = genuiPictures(genui);
+  const keys = new Map<GenuiPicture, string>();
+  for (const slot of groups.flat())
+    if (slot.kind === 'picture') keys.set(slot.picture, add(slot.picture));
+  /** The markdown a slot shows as: its saved picture, its link, or nothing. */
+  const shown = (slot: PictureSlot) =>
+    slot.kind === 'picture'
+      ? link(slot.picture.alt, keys.get(slot.picture) ?? '')
+      : slot.kind === 'link'
+        ? slot.markdown
+        : '';
+  /** Each search result's entry, by the name the image tags use for it. */
+  const byRef = new Map<string, PictureSlot>();
+  for (const slot of groups.flat())
+    for (const ref of slot.refs) if (!byRef.has(ref)) byRef.set(ref, slot);
+  // `index` alone does not say which list it means, so it is used only when there is one.
+  const indexed = groups.length === 1 ? (groups[0] ?? []) : [];
+  const placed = new Set<PictureSlot>();
+  const pictureCode = codeRanges(text);
+  text = text.replace(PICTURE_TAG, (tag: string, _name: string, attrs: string, offset: number) => {
+    if (inCode(pictureCode, offset) || !groups.length) return tag;
+    const ref = PICTURE_REF.exec(attrs);
+    const slot = ref
+      ? byRef.get(ref[1] ?? ref[2] ?? '')
+      : indexed[Number(PICTURE_INDEX.exec(attrs)?.[1])];
+    if (!slot) return '';
+    // The same entry shown twice links to the same file twice.
+    placed.add(slot);
+    const markdown = shown(slot);
+    return markdown ? `\n\n${markdown}\n\n` : '';
+  });
+  const rest = groups
+    .flat()
+    .filter((slot) => !placed.has(slot))
+    .map(shown)
+    .filter(Boolean);
+  if (rest.length) text = `${text.trimEnd()}\n\n${rest.join('\n\n')}`;
 
   return { text, visuals };
 }

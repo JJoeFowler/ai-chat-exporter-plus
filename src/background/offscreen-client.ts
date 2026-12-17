@@ -2,6 +2,7 @@ import { parseVaultRules, type VaultRules } from '../obsidian/vault';
 import { log } from '../shared/logger';
 import { send } from '../shared/messages';
 import type { OffscreenFiles } from '../sinks/offscreen-sinks';
+import type { SniffResult } from '../util/image-type';
 
 const OFFSCREEN_PATH = 'src/offscreen/offscreen.html';
 
@@ -52,9 +53,13 @@ export async function revokeBlobUrl(url: string): Promise<void> {
 }
 
 /** The image type of the file at a URL, read in the offscreen document as files for a ZIP are. */
-export async function sniffImageType(url: string, keep = false): Promise<string | null> {
+export async function sniffImageType(
+  url: string,
+  keep = false,
+  restricted = false,
+): Promise<SniffResult> {
   await ensureOffscreenDocument();
-  return (await send('offscreen', 'file:sniff', { url, keep })).mime;
+  return send('offscreen', 'file:sniff', { url, keep, ...(restricted ? { restricted } : {}) });
 }
 
 /** The chosen folder's Obsidian settings (obsidian/vault.ts); Obsidian's defaults without them. */

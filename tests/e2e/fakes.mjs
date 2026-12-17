@@ -22,7 +22,9 @@ const html = (res, title, cookie) => {
  * chatgpt.com: the session token (after a page visit sets the cookie), the list
  * with archive and projects, conversations, signed file links (a new signature
  * each time), sandbox files. `content(fid, req, res, url)` may take over a file
- * download (return true) to drop or refuse it.
+ * download (return true) to drop or refuse it. `pictures` serves images.openai.com:
+ * by path, the bytes, whether the chat page may read them (CORS) and their
+ * Content-Type (`type`, image/png when not given).
  */
 export function fakeChatgpt({
   chats = {},
@@ -31,10 +33,23 @@ export function fakeChatgpt({
   archived = [],
   projects = [],
   content,
+  pictures,
 } = {}) {
   const TOKEN = 'stand-token';
   const state = { conversationReads: 0, links: 0, contents: {}, noAuth: 0 };
   const handler = (req, res, url) => {
+    if (url.hostname === 'images.openai.com') {
+      const picture = pictures?.[url.pathname];
+      if (!picture) {
+        res.writeHead(404);
+        return res.end();
+      }
+      res.writeHead(200, {
+        'content-type': picture.type ?? 'image/png',
+        ...(picture.cors ? { 'access-control-allow-origin': '*' } : {}),
+      });
+      return res.end(picture.bytes);
+    }
     const auth = req.headers.authorization === `Bearer ${TOKEN}`;
     if (url.pathname === '/api/auth/session') {
       return json(res, /sess=1/.test(req.headers.cookie ?? '') ? { accessToken: TOKEN } : {});
@@ -102,7 +117,7 @@ export function fakeChatgpt({
     }
     return html(res, 'ChatGPT', 'sess=1; Domain=chatgpt.com; Path=/; Secure; SameSite=None');
   };
-  return { hosts: ['chatgpt.com'], handler, state };
+  return { hosts: ['chatgpt.com', ...(pictures ? ['images.openai.com'] : [])], handler, state };
 }
 
 /** File ids of the ChatGPT uploads fixture, and stand bytes for them. */

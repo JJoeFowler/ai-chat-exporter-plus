@@ -9,6 +9,8 @@ import { FolderSink, ZipSink, type ZipTarget } from '../sinks/offscreen-sinks';
 import { downloadWithRetry, removeDownloaded } from './downloader';
 import { describeFailure, renderLabels } from './labels';
 import { fixRecompressedNames } from '../util/image-type';
+import { hasPictureAccess } from '../shared/optional-hosts';
+import { t } from '../shared/i18n';
 import {
   createBlobUrl,
   createDocxUrl,
@@ -20,6 +22,26 @@ import type { ExportRecord, RecordDestination, Registry } from './registry';
 import { ObsidianRestSink } from '../sinks/obsidian-rest-sink';
 import { obsidianRest, vaultRules } from './vault';
 import { writeConversation, type WritableSink, type WriteOutcome } from './write-conversation';
+
+/**
+ * Restricted pictures (ChatGPT's search pictures that the chat page could not
+ * read) can only be fetched here once images.openai.com is allowed. Without
+ * that, each is marked unavailable with a reason that says how to allow it,
+ * rather than failing later as a network error.
+ */
+async function withoutPictureAccess(conversation: Conversation): Promise<void> {
+  const restricted = [...conversation.messages, ...conversation.branches.flatMap((b) => b.messages)]
+    .flatMap((m) => m.attachments)
+    .filter((a) => a.source?.kind === 'url' && a.source.restricted);
+  if (!restricted.length) return;
+  const allowed = await hasPictureAccess().catch(() => true);
+  if (allowed) return;
+  for (const a of restricted) {
+    a.source = null;
+    a.note = 'unavailable';
+    a.unavailableReason = t('failPictureAccess');
+  }
+}
 
 export function recordDestination(settings: Settings, zip: boolean): RecordDestination {
   return zip ? 'zip' : settings.destination;
@@ -104,7 +126,12 @@ export async function exportConversation(
     // A folder or a ZIP is written from the offscreen document, which keeps the file
     // it reads here; Downloads fetches by itself, so only the first bytes are read.
     const keep = Boolean(archive) || zip || settings.destination === 'folder';
-    await fixRecompressedNames(conversation, (url) => sniffImageType(url, keep));
+    await withoutPictureAccess(conversation);
+    await fixRecompressedNames(
+      conversation,
+      (url, restricted) => sniffImageType(url, keep, restricted),
+      (refusal) => t(refusal === 'too-large' ? 'failPictureTooLarge' : 'failNotPicture'),
+    );
   }
   const destination = archive ? 'zip' : recordDestination(settings, zip);
   const recordId = options.recordId ?? conversation.id;

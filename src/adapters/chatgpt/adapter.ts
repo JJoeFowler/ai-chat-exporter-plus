@@ -29,6 +29,8 @@ import {
   type DrawingColors,
 } from './genui/raster';
 import type { VisualLabels } from './genui/visuals';
+import { withImageExtension } from '../../util/image-type';
+import { fetchPicture, MAX_PICTURE_BYTES, type PictureRead } from '../../util/picture-fetch';
 import { Pacer } from './pacer';
 import { CHATGPT_ORIGIN, chatgptConversationId, chatgptProjectId } from './urls';
 
@@ -41,9 +43,12 @@ const DEFAULT_OPTIONS: ConversationOptions = { artifactVersions: 'latest' };
 
 /**
  * What one chat may carry as `data:` URLs from the chat page to the background,
- * well under Chrome's 64 MiB message limit; past it, drawings go as their source.
+ * well under Chrome's 64 MiB message limit; past it, pictures go as links and
+ * drawings as their source.
  */
 const MAX_CHAT_DATA_BYTES = 40 * 1024 * 1024;
+/** How much bigger bytes get as base64 in a `data:` URL, rounded up. */
+const BASE64_GROWTH = 1.4;
 /**
  * ChatGPT answers 429 to a run of quick requests (a Team workspace, 2026-10-15:
  * most of 16 conversations in a row, even 4 s apart) and lets go after a few
@@ -309,7 +314,7 @@ export class ChatgptAdapter implements PlatformAdapter {
       ...conversation.messages,
       ...conversation.branches.flatMap((b) => b.messages),
     ].flatMap((m) => m.attachments);
-    // What the drawings will look like, and how much data they may carry.
+    // What the drawings and pictures will look like, and how much data they may carry.
     const colors = drawingColors(options.drawingColors);
     const prepare = options.prepareVisualFiles !== false;
     let carried = 0;
@@ -317,13 +322,17 @@ export class ChatgptAdapter implements PlatformAdapter {
       const ref = files.get(attachment.id);
       if (!ref) continue;
       // Nothing is saved: a drawing only gets the name its file would have.
-      if (!prepare && ref.kind === 'drawing') {
-        if (ref.sourceOnly) asSourceText(attachment);
+      if (!prepare && (ref.kind === 'drawing' || ref.kind === 'picture')) {
+        if (ref.kind === 'drawing' && ref.sourceOnly) asSourceText(attachment);
         continue;
       }
-      // A generative-UI drawing is not a ChatGPT file: it is made here.
+      // Generative-UI visuals are not ChatGPT files: a drawing is made here, a picture read here.
       if (ref.kind === 'drawing') {
         carried += await drawingSource(attachment, ref, colors, MAX_CHAT_DATA_BYTES - carried);
+        continue;
+      }
+      if (ref.kind === 'picture') {
+        carried += await this.pictureSource(attachment, ref.url, MAX_CHAT_DATA_BYTES - carried);
         continue;
       }
       const url = await this.downloadUrl(id, ref);
@@ -448,12 +457,59 @@ export class ChatgptAdapter implements PlatformAdapter {
   }
 
   /**
+   * Fills in a search picture's source: its bytes as a `data:` URL, named after
+   * the type they really are (OpenAI's copy need not match the original's
+   * extension). They are read here on the chat page by the rules of
+   * util/picture-fetch.ts: no cookies, no redirect, at most `MAX_PICTURE_BYTES`,
+   * and only a known image format is kept. When the page cannot read it
+   * (images.openai.com does not allow it, or the network fails) or `room`
+   * (what is left of the chat's data budget) is spent, its link goes instead,
+   * as a restricted source a sink reads by the same rules once images.openai.com
+   * is allowed; its name is corrected from the bytes before the files are
+   * planned (`recompressed`). An answer that is too large or not a picture is
+   * marked unavailable rather than saved. Returns the bytes it added to the chat.
+   */
+  private async pictureSource(attachment: Attachment, url: string, room: number): Promise<number> {
+    const asLink = () => {
+      attachment.source = { kind: 'url', url, restricted: true };
+      attachment.note = 'recompressed';
+      return 0;
+    };
+    if (room <= 0) return asLink();
+    let read: PictureRead;
+    try {
+      read = await fetchPicture(this.fetchFn, url);
+    } catch (error) {
+      log.info(
+        'ChatGPT picture not read on the page',
+        error instanceof Error ? error.message : error,
+      );
+      return asLink();
+    }
+    if ('refused' in read) {
+      attachment.note = 'unavailable';
+      attachment.unavailableReason =
+        read.refused === 'too-large'
+          ? `The picture is larger than ${MAX_PICTURE_BYTES / 1024 / 1024} MB`
+          : 'images.openai.com did not return a picture';
+      return 0;
+    }
+    if (read.blob.size * BASE64_GROWTH > room) return asLink();
+    attachment.name = withImageExtension(attachment.name, read.mime);
+    attachment.mime = read.mime;
+    const data = await blobToDataUrl(read.blob, read.mime);
+    attachment.source = { kind: 'url', url: data };
+    return data.length;
+  }
+
+  /**
    * A signed link to a file, or null when ChatGPT no longer has it. The link
    * works without the token, so the browser can download it like any other.
    */
   private async downloadUrl(conversationId: string | null, ref: FileRef): Promise<string | null> {
-    // A drawing is made here, not downloaded.
+    // A drawing is made here, not downloaded; a picture's link does not expire.
     if (ref.kind === 'drawing') return null;
+    if (ref.kind === 'picture') return ref.url;
     if (ref.kind !== 'file' && !conversationId) return null;
     const path =
       ref.kind === 'file'
@@ -595,4 +651,18 @@ export async function drawingSource(
   }
   attachment.source = { kind: 'text', text: ref.source, mime: 'text/plain' };
   return size;
+}
+
+/**
+ * A blob as a `data:` URL of type `mime`, without FileReader, which Node lacks.
+ * The bytes go through btoa in slices, since one call with every byte as an
+ * argument overflows the call stack for a large picture.
+ */
+async function blobToDataUrl(blob: Blob, mime = blob.type): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return `data:${mime || 'application/octet-stream'};base64,${btoa(binary)}`;
 }

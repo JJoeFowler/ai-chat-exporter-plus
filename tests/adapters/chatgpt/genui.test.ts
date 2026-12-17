@@ -1,16 +1,19 @@
 /**
  * Generative-UI replies on chatgpt.com (docs/platforms-chatgpt.md, section 8):
- * drawings written as JSX-flavoured SVG with template blocks. Before these
- * tests' code, an export lost them: the drawings came out as broken markup
- * with their text labels stripped. Each test says why the behaviour it checks matters.
+ * drawings written as JSX-flavoured SVG with template blocks, and pictures from
+ * an image search kept in the reply's metadata. Before these tests' code, an
+ * export lost both: the drawings came out as broken markup and the pictures
+ * were dropped. Each test says why the behaviour it checks matters.
  */
 import { describe, expect, it } from 'vitest';
 import { ChatgptAdapter } from '../../../src/adapters/chatgpt/adapter';
 import { evalExpr, ExprError } from '../../../src/adapters/chatgpt/genui/expr';
 import { pngSize } from '../../../src/adapters/chatgpt/genui/raster';
 import { expandTemplate, genuiSvgToSvg, toValidSvg } from '../../../src/adapters/chatgpt/genui/svg';
-import { extractGenuiVisuals } from '../../../src/adapters/chatgpt/genui/visuals';
+import { extractGenuiVisuals, genuiPictures } from '../../../src/adapters/chatgpt/genui/visuals';
+import { messageSchema } from '../../../src/adapters/chatgpt/schema';
 import type { Message } from '../../../src/model/conversation';
+import type { FetchLike } from '../../../src/util/http';
 import { chatgptServer, loadConversations, ORIGIN } from './server';
 
 const GENUI = '00000000-0000-4000-8000-000000000060';
@@ -147,7 +150,7 @@ describe('genui visuals in a reply', () => {
       'Before\n<box>\n<svg viewBox="0 0 2 2"><rect strokeWidth="1"/></svg>\n<caption>Two squares.</caption>\n</box>\nAfter';
 
     // Act: take the visuals out of the reply.
-    const { text: out, visuals } = extractGenuiVisuals(markup, (n) => `m:visual:${n}`);
+    const { text: out, visuals } = extractGenuiVisuals(markup, {}, (n) => `m:visual:${n}`);
 
     // Assert: one drawing, linked where it was, captioned, with no raw markup left.
     expect(out).toContain('![Two squares.](cc-attachment:m:visual:1)');
@@ -166,7 +169,7 @@ describe('genui visuals in a reply', () => {
     const markup = '<svg viewBox="0 0 2 2"><text>{secret()}</text></svg>';
 
     // Act: take it out.
-    const { text: out, visuals } = extractGenuiVisuals(markup, (n) => `m:${n}`);
+    const { text: out, visuals } = extractGenuiVisuals(markup, {}, (n) => `m:${n}`);
 
     // Assert: a link in its place, and the visual holds the markup exactly as written.
     expect(out.trim()).toBe('![Diagram 1](cc-attachment:m:1)');
@@ -183,26 +186,157 @@ describe('genui visuals in a reply', () => {
       },
     ]);
   });
+
+  // OpenAI's copy of a search picture is the one the page showed and the only
+  // one the export may fetch; the original is kept for the record. The
+  // metadata goes through the zod schema first, as in the adapter.
+  it('genuiPictures reads search pictures per component result with the OpenAI copy as the URL', () => {
+    // Arrange: a message whose metadata holds one search picture and one component result of another shape.
+    const message = messageSchema.parse({
+      id: 'm1',
+      author: { role: 'assistant' },
+      content: { content_type: 'text', parts: ['x'] },
+      metadata: {
+        model_dil_v2: {
+          appData: {
+            opGenui: {
+              componentResults: {
+                a: {
+                  state: {
+                    images: [
+                      {
+                        content_url: 'https://images.openai.com/x',
+                        original_content_url: 'https://e.org/p.GIF',
+                        title: 'A <b>ruler</b>',
+                      },
+                    ],
+                  },
+                },
+                b: { state: 'not an object' },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    // Act: read the pictures.
+    const pictures = genuiPictures(message.metadata.model_dil_v2);
+
+    // Assert: one group with OpenAI's copy, the original kept for the record, a plain-text title, a lowercase extension, and the odd result ignored.
+    expect(pictures).toEqual({
+      groups: [
+        [
+          {
+            kind: 'picture',
+            refs: [],
+            picture: {
+              kind: 'picture',
+              url: 'https://images.openai.com/x',
+              original: 'https://e.org/p.GIF',
+              alt: 'A ruler',
+              extension: 'gif',
+            },
+          },
+        ],
+      ],
+    });
+  });
+
+  // A reply from before generative UI, or one whose metadata ChatGPT changed,
+  // must export as before rather than fail.
+  it('genuiPictures returns no pictures when the reply has no generative-UI metadata or it has another shape', () => {
+    // Arrange: metadata with no model_dil_v2, and with a model_dil_v2 of the wrong type.
+    const plainReply = messageSchema.parse({
+      id: 'm2',
+      author: { role: 'assistant' },
+      content: { content_type: 'text', parts: ['x'] },
+      metadata: {},
+    });
+    const oddReply = messageSchema.parse({
+      id: 'm3',
+      author: { role: 'assistant' },
+      content: { content_type: 'text', parts: ['x'] },
+      metadata: { model_dil_v2: 'unexpected' },
+    });
+
+    // Act: read the pictures of both.
+    const fromPlain = genuiPictures(plainReply.metadata.model_dil_v2);
+    const fromOdd = genuiPictures(oddReply.metadata.model_dil_v2);
+
+    // Assert: nothing, and no error.
+    expect(fromPlain).toEqual({ groups: [] });
+    expect(fromOdd).toEqual({ groups: [] });
+  });
 });
 
 describe('ChatgptAdapter.getConversation: generative UI', () => {
+  const PICTURE = 'https://images.openai.com/static-rsc-4/test-ruler?purpose=fullsize';
+  /** The fake chatgpt.com, with images.openai.com answering the picture as `picture` says. */
+  const adapterWithPicture = (picture: 'served' | 'blocked') => {
+    const server = chatgptServer(loadConversations('conversation-genui'));
+    const fetchFn: FetchLike = (url, init) => {
+      if (url !== PICTURE) return server.fetchFn(url, init);
+      if (picture === 'blocked') return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve(
+        new Response(new Uint8Array([71, 73, 70, 56]), {
+          headers: { 'content-type': 'image/gif' },
+        }),
+      );
+    };
+    return new ChatgptAdapter(fetchFn, () => `${ORIGIN}/`, ORIGIN, { minGapMs: 0 });
+  };
+
+  // Read on the chat page, the picture needs no access to images.openai.com in
+  // any sink: this is what lets that host stay optional.
+  it('reads a search picture on the chat page into a data: URL when images.openai.com lets the page read it', async () => {
+    // Arrange: images.openai.com answers the page's request with a GIF.
+    const gpt = adapterWithPicture('served');
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: the picture's source is the GIF itself, not a link to fetch later.
+    expect(c.messages[3]?.attachments[0]?.source).toEqual({
+      kind: 'url',
+      url: 'data:image/gif;base64,R0lGOA==',
+    });
+  });
+
+  // When the browser blocks the read (no CORS header), the export must not fail:
+  // the link still saves into Downloads, and elsewhere once the user allows the host.
+  it('falls back to the picture URL when the chat page may not read it', async () => {
+    // Arrange: the request fails as a CORS refusal does.
+    const gpt = adapterWithPicture('blocked');
+
+    // Act: read the conversation.
+    const c = await gpt.getConversation(GENUI);
+
+    // Assert: the picture keeps OpenAI's URL as its source.
+    expect(c.messages[3]?.attachments[0]?.source).toEqual({
+      kind: 'url',
+      url: PICTURE,
+      restricted: true,
+    });
+  });
+
   const adapter = () => {
     const server = chatgptServer(loadConversations('conversation-genui'));
     return new ChatgptAdapter(server.fetchFn, () => `${ORIGIN}/`, ORIGIN, { minGapMs: 0 });
   };
 
-  // This is the whole path an export takes for such a chat: the drawing
-  // becomes a file the note links in place. Tests have no DOM, so the
+  // This is the whole path an export takes for such a chat: both kinds of
+  // visual become files the note links in place. Tests have no DOM, so the
   // drawing cannot be drawn and must fall back to its source, as it would on
   // a page whose policy blocks the drawing: as plain text, never as an .svg
   // that would open as a live document.
-  it('turns a drawing into an inline diagram file, kept as inert source without a DOM', async () => {
-    // Arrange: a fake chatgpt.com serving a chat with one drawing.
+  it('turns a drawing into an inline diagram file (inert source without a DOM) and a search picture into an inline web image', async () => {
+    // Arrange: a fake chatgpt.com serving a chat with one drawing and one search picture.
     const gpt = adapter();
 
     // Act: read the conversation as an export does.
     const c = await gpt.getConversation(GENUI);
-    const [, drawingReply] = c.messages;
+    const [, drawingReply, , pictureReply] = c.messages;
 
     // Assert: the drawing is linked where it was, and its file holds the evaluated, valid SVG.
     expect(text(drawingReply)).toMatch(
@@ -222,5 +356,20 @@ describe('ChatgptAdapter.getConversation: generative UI', () => {
     expect(svg).toContain('{#each [0,1,2] as i}');
     expect(svg).toContain('strokeWidth="2"');
     expect(svg).toMatch(/<\/svg>$/);
+
+    // Assert: the picture replaces its component tag and is fetched from OpenAI's copy.
+    expect(text(pictureReply)).toMatch(
+      /!\[A wooden ruler marked in centimetres\]\(cc-attachment:[^)]+\)/,
+    );
+    expect(text(pictureReply)).not.toContain('AsyncImage');
+    expect(pictureReply?.attachments[0]).toMatchObject({
+      name: 'web-image-01.gif',
+      origin: 'image',
+      inline: true,
+      source: {
+        kind: 'url',
+        url: 'https://images.openai.com/static-rsc-4/test-ruler?purpose=fullsize',
+      },
+    });
   });
 });

@@ -63,6 +63,8 @@ export function describeFailure(error: unknown): string {
   if (/BAD_CONTENT|HTTP_404/.test(reason)) return t('failNotFound');
   if (/^NETWORK_|SERVER_FAILED|HTTP_5/.test(reason)) return t('failNetwork');
   if (/^FILE_/.test(reason)) return t('failFile', reason);
+  if (reason === 'PICTURE_TOO_LARGE') return t('failPictureTooLarge');
+  if (reason === 'NOT_A_PICTURE') return t('failNotPicture');
   return t('failOther', reason || (error instanceof Error ? error.message : String(error)));
 }
 

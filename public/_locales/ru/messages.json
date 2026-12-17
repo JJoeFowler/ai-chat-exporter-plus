@@ -1074,6 +1074,15 @@
       }
     }
   },
+  "failPictureAccess": {
+    "message": "разрешите images.openai.com в настройках, чтобы сохранить эту картинку"
+  },
+  "failPictureTooLarge": {
+    "message": "картинка больше 10 МБ"
+  },
+  "failNotPicture": {
+    "message": "images.openai.com вернул не картинку"
+  },
   "mdOtherBranches": {
     "message": "Другие ветки"
   },
@@ -1894,6 +1903,12 @@
   "optionsClaudeBranchesAll": {
     "message": "Все ветки"
   },
+  "optionsChatgptPictures": {
+    "message": "Картинки из поиска изображений ChatGPT"
+  },
+  "optionsChatgptPicturesHint": {
+    "message": "ChatGPT хранит их на images.openai.com. Обычно страница чата может прочитать их сама. Если не может, картинка сохранится, только если здесь разрешён доступ, куда бы ни шёл экспорт: экспорт с файлами в «Загрузки» — это тоже ZIP."
+  },
   "optionsDrawingColors": {
     "message": "Цвета рисунков ChatGPT"
   },
@@ -1905,6 +1920,15 @@
   },
   "optionsDrawingColorsDark": {
     "message": "Тёмные"
+  },
+  "optionsChatgptPicturesAllow": {
+    "message": "Разрешить images.openai.com"
+  },
+  "optionsChatgptPicturesAllowed": {
+    "message": "Разрешено: картинки из поиска изображений ChatGPT сохраняются всегда."
+  },
+  "optionsChatgptPicturesRefused": {
+    "message": "Chrome не дал доступ к images.openai.com."
   },
   "optionsSectionShortcut": {
     "message": "Горячая клавиша"
