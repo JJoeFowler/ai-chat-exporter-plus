@@ -3,7 +3,14 @@ import { ChatgptAdapter, projectOf } from '../../../src/adapters/chatgpt/adapter
 import { canvasFileName, TextdocReplay } from '../../../src/adapters/chatgpt/canvas';
 import { toConversation } from '../../../src/adapters/chatgpt/normalize';
 import { conversationSchema } from '../../../src/adapters/chatgpt/schema';
-import { cleanAnswer, sandboxPaths, sourceKey } from '../../../src/adapters/chatgpt/text';
+import {
+  cleanAnswer,
+  codeBlockTags,
+  codeFences,
+  flattenLayout,
+  sandboxPaths,
+  sourceKey,
+} from '../../../src/adapters/chatgpt/text';
 import { chatgptConversationId, chatgptProjectId } from '../../../src/adapters/chatgpt/urls';
 import type { Block, Message } from '../../../src/model/conversation';
 import { HttpError, type FetchLike } from '../../../src/util/http';
@@ -891,5 +898,133 @@ describe('a rich answer with a layout (2026-10)', () => {
         'Checked today.',
       ].join('\n'),
     );
+  });
+});
+
+describe('ChatGPT code block component (2026-12)', () => {
+  const ctx = { sources: new Map(), references: [], writingBlock: () => '' };
+
+  // The page draws `<CodeBlock language="mermaid">`; left as a tag, the note
+  // kept the raw component and, inside a layout block, lost the indentation.
+  it('turns a <CodeBlock> into a fenced code block of its language', () => {
+    // Arrange: a mermaid component as ChatGPT writes it, code on the tag's line.
+    const answer = [
+      'The flow:',
+      '',
+      '<CodeBlock language="mermaid">flowchart TB',
+      '    A[Start] --> B{Choice}',
+      '    B -->|Yes| C[Done]',
+      '</CodeBlock>',
+      '',
+      'That is all.',
+    ].join('\n');
+
+    // Act: clean the answer.
+    const out = cleanAnswer(answer, ctx);
+
+    // Assert: a mermaid fence with the code's own indentation, the prose around it kept.
+    expect(out).toBe(
+      [
+        'The flow:',
+        '',
+        '```mermaid',
+        'flowchart TB',
+        '    A[Start] --> B{Choice}',
+        '    B -->|Yes| C[Done]',
+        '```',
+        '',
+        'That is all.',
+      ].join('\n'),
+    );
+  });
+
+  it('reads a JSX string language and fences past backticks in the code', () => {
+    // Arrange: `language={"md"}`, and code that holds a three-backtick fence.
+    const markup = '<CodeBlock language={"md"}>\n```js\nx\n```\n</CodeBlock>';
+
+    // Act: convert the component.
+    const out = codeBlockTags(markup);
+
+    // Assert: a four-backtick md fence holding the code unchanged.
+    expect(out.trim()).toBe('````md\n```js\nx\n```\n````');
+  });
+
+  it('converts a real CodeBlock but leaves fenced and inline examples of it alone', () => {
+    // Arrange: a real component, a fenced TSX example of it, and an inline one.
+    const markup = [
+      '<CodeBlock language="mermaid">',
+      '  A --> B',
+      '</CodeBlock>',
+      '',
+      '```tsx',
+      '<CodeBlock language="mermaid">A --> B</CodeBlock>',
+      '```',
+      '',
+      'Inline: `<CodeBlock language="js">x</CodeBlock>` here.',
+    ].join('\n');
+
+    // Act: convert the components.
+    const out = codeBlockTags(markup);
+
+    // Assert: the real one a mermaid block with its indentation kept; both examples as written.
+    expect(out).toContain('```mermaid\n  A --> B\n```');
+    expect(out).toContain('```tsx\n<CodeBlock language="mermaid">A --> B</CodeBlock>\n```');
+    expect(out).toContain('`<CodeBlock language="js">x</CodeBlock>`');
+  });
+
+  it('keeps a CodeBlock inside a layout block a code block', () => {
+    // Arrange: the component inside a <box>, indented like the markup.
+    const answer = [
+      '<box padding={4}>',
+      '  <text>Steps</text>',
+      '  <CodeBlock language="mermaid">',
+      '    A --> B',
+      '  </CodeBlock>',
+      '</box>',
+    ].join('\n');
+
+    // Act: clean the answer.
+    const out = cleanAnswer(answer, ctx);
+
+    // Assert: the box's text as a paragraph, the code an unindented fence with its body kept.
+    expect(out).toBe(['Steps', '', '```mermaid', '    A --> B', '```'].join('\n'));
+  });
+
+  it('keeps nested fences and code inside layout blocks exactly', () => {
+    // Arrange: a four-backtick block with a fenced example, and a code block inside a box.
+    const markdown = [
+      '````md',
+      '```html',
+      '<text>Keep</text>',
+      '```',
+      '````',
+      '<box>',
+      '  ```js',
+      '  const a = 1;',
+      '  ```',
+      '</box>',
+    ].join('\n');
+
+    // Act: flatten the layout.
+    const out = flattenLayout(markdown);
+
+    // Assert: the example intact, and the boxed code still a code block.
+    expect(out).toContain('```html\n<text>Keep</text>\n```\n````');
+    expect(out).toContain('```js\n  const a = 1;\n```');
+    expect(codeFences(out).map((f) => f.language)).toEqual(['md', 'js']);
+  });
+
+  it('finds fences in block quotes and ends a quoted one with its quote', () => {
+    // Arrange: a fence in a quote that ends without a closing fence, then a top-level one.
+    const markdown = ['> ```js', '> a', 'after', '```', 'b', '```'].join('\n');
+
+    // Act: find the fences.
+    const fences = codeFences(markdown);
+
+    // Assert: the quoted block ends where the quote does; the second is found on its own.
+    expect(fences.map((f) => markdown.slice(f.start, f.end))).toEqual([
+      '> ```js\n> a\n',
+      '```\nb\n```',
+    ]);
   });
 });
