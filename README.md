@@ -131,6 +131,7 @@ npm run check      # type check, lint, format check, tests
 npm test           # unit tests only
 npm run e2e        # stands: the built extension in Chrome for Testing against fake platforms
 npm run icons      # regenerate public/icons from the logo, assets/logo.png
+npm run icons:christmas  # the same with a Santa hat; npm run icons brings the usual ones back
 ```
 
 The repository runs the same checks and the build on every pull request (GitHub Actions).

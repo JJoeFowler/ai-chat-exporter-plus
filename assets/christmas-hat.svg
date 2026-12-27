@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The gap around the hat, in the background's colour, as around the AI badge. -->
+  <g fill="#14161f" stroke="#14161f" stroke-width="48" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M384 300C400 206 474 154 562 162C672 172 748 244 768 346L704 366C688 324 664 304 636 302L638 376Z"/>
+    <path d="M388 304L632 370" stroke-width="124"/>
+    <circle cx="744" cy="386" r="50"/>
+  </g>
+  <path fill="#e3242f" d="M384 300C400 206 474 154 562 162C672 172 748 244 768 346L704 366C688 324 664 304 636 302L638 376Z"/>
+  <path fill="#b01823" d="M636 302C614 264 580 246 542 244C586 264 608 304 610 360L638 376Z"/>
+  <path stroke="#fff" stroke-width="76" stroke-linecap="round" d="M388 304L632 370"/>
+  <circle fill="#fff" cx="744" cy="386" r="50"/>
+</svg>

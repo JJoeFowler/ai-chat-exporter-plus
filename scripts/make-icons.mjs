@@ -4,11 +4,12 @@
 // transparent padding, with a faint light glow so the dark square shows on dark
 // backgrounds. The toolbar sizes stay full-bleed. Also the 300×300 store logo
 // for Microsoft Edge Add-ons and the 64×64 icon for Opera add-ons. No image library: PNG is
-// decoded and encoded here. Run: npm run icons
+// decoded and encoded here. Run: npm run icons, or npm run icons:christmas for
+// the logo in a Santa hat (assets/logo-christmas.png).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
 
-const SOURCE = 'assets/logo.png';
+const SOURCE = process.argv[2] ?? 'assets/logo.png';
 const SIZES = [16, 32, 48, 128];
 /** Transparent padding on each side, by icon size. */
 const PADDING = { 128: 16 };
