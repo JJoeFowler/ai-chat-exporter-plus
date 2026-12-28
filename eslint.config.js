@@ -25,5 +25,10 @@ export default tseslint.config(
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: { globals: globals.node },
   },
+  {
+    // Pasted into the browser's DevTools console on chatgpt.com or claude.ai.
+    files: ['tools/chatgpt-console/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
   prettier,
 );
