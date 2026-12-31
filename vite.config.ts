@@ -1,10 +1,11 @@
 import { crx } from '@crxjs/vite-plugin';
 import preact from '@preact/preset-vite';
 import { defineConfig } from 'vite';
+import { licenseNoticesPlugin } from './scripts/license-notices.ts';
 import manifest from './src/manifest.ts';
 
 export default defineConfig({
-  plugins: [preact(), crx({ manifest })],
+  plugins: [preact(), crx({ manifest }), licenseNoticesPlugin(import.meta.dirname)],
   build: {
     target: 'chrome120',
     rollupOptions: {
