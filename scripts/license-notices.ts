@@ -4,8 +4,9 @@
  * their notice in every copy.
  *
  * The list comes from the modules the build really used, so a new dependency is
- * covered without anyone remembering to add it. One without a license file stops
- * the build.
+ * covered without anyone remembering to add it. A package without a license file
+ * stops the build. Code copied into src can't be told from this project's own,
+ * so its license file has to be copied along with it.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -32,8 +33,15 @@ function noticeFiles(dir: string): string[] {
  * license beside it.
  */
 function licensedFolder(id: string, root: string): string | undefined {
-  // Vite adds a few helpers of its own, which are in no file.
-  if (id.startsWith('\0vite/')) return join(root, 'node_modules', 'vite');
+  // Build tools can add helpers that are in no file, named after the tool.
+  if (id.startsWith('\0')) {
+    const tool = /^\0((?:@[^/]+\/)?[^/]+)\//.exec(id)?.[1];
+    const dir = tool && join(root, 'node_modules', tool);
+    if (!dir || !existsSync(dir))
+      throw new Error(`Unknown origin, so its license can't be found: ${id.slice(1)}`);
+    return dir;
+  }
+
   const file = id.replace(/[?#].*$/, '');
   if (!existsSync(file)) return undefined;
   const inPackage = /^.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+/.exec(file);
@@ -44,17 +52,27 @@ function licensedFolder(id: string, root: string): string | undefined {
   return undefined;
 }
 
+/** A package by its full name, such as `@scope/lib`, and copied code by its folder. */
+function folderName(dir: string): string {
+  const inPackage = /[\\/]node_modules[\\/](?!.*[\\/]node_modules[\\/])(.+)$/.exec(dir);
+  return inPackage?.[1]?.replace(/\\/g, '/') ?? basename(dir);
+}
+
 /** The notices of everything in `moduleIds`, this project's own license first. */
 export function licenseNotices(moduleIds: Iterable<string>, root: string): string {
   const folders = new Map<string, string>();
   for (const id of moduleIds) {
     const dir = licensedFolder(id, root);
-    if (dir) folders.set(join(dir), basename(dir));
+    if (!dir) continue;
+    // Windows can name the same folder with C: and with c:.
+    const key = process.platform === 'win32' ? join(dir).toLowerCase() : join(dir);
+    folders.set(key, dir);
   }
 
-  const sections = [...folders]
-    .sort(([, a], [, b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([dir, name]) => {
+  const sections = [...folders.values()]
+    .map((dir) => ({ dir, name: folderName(dir) }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    .map(({ dir, name }) => {
       const files = noticeFiles(dir);
       if (!files.length)
         throw new Error(`${name} is in the build, but has no license file: ${dir}`);
@@ -73,8 +91,13 @@ export function licenseNotices(moduleIds: Iterable<string>, root: string): strin
     .join('\n');
 }
 
-/** The Vite plugin that writes the file into the build. */
-export function licenseNoticesPlugin(root: string): Plugin {
+/**
+ * The Vite plugin that writes the file into the build.
+ *
+ * `writers` are the packages that write code of their own into the build as a
+ * finished file. The list of modules doesn't show those.
+ */
+export function licenseNoticesPlugin(root: string, writers: string[] = []): Plugin {
   return {
     name: 'license-notices',
     apply: 'build',
@@ -85,7 +108,7 @@ export function licenseNoticesPlugin(root: string): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: NOTICES_FILE,
-        source: licenseNotices(ids, root),
+        source: licenseNotices([...ids, ...writers.map((name) => `\0${name}/`)], root),
       });
     },
   };
