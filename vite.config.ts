@@ -5,9 +5,16 @@ import { licenseNoticesPlugin } from './scripts/license-notices.ts';
 import manifest from './src/manifest.ts';
 
 export default defineConfig({
-  plugins: [preact(), crx({ manifest }), licenseNoticesPlugin(import.meta.dirname)],
+  plugins: [
+    preact(),
+    crx({ manifest }),
+    // CRXJS writes the small loader that starts each content script.
+    licenseNoticesPlugin(import.meta.dirname, ['@crxjs/vite-plugin']),
+  ],
   build: {
     target: 'chrome120',
+    // Every supported Chrome can preload modules by itself.
+    modulePreload: { polyfill: false },
     rollupOptions: {
       // Pages that the manifest does not reference directly.
       input: {
